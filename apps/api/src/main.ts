@@ -8,7 +8,8 @@ import { AppModule } from "./app.module.js";
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, { bodyParser: false });
-  app.use(json({ limit: "3mb", strict: true }));
+  // Leave room for JSON escaping while the service enforces the 2 MiB UTF-8 content limit.
+  app.use(json({ limit: "13mb", strict: true }));
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
 
   const openApiConfig = new DocumentBuilder()

@@ -8,8 +8,9 @@ the primary constraint.
 
 Stage 1 defines the sync protocol and implements the pure conflict decision
 core. Stage 2 adds the NestJS API, PostgreSQL schema, single-use device
-pairing, revocation, health checks, and Vault discovery. Note push/pull and the
-Obsidian plugin are later milestones.
+pairing, revocation, health checks, and Vault discovery. The API milestone now
+also includes idempotent note push and bounded cursor-based pull. The Obsidian
+plugin and user-facing manual conflict resolution remain later milestones.
 
 See [`docs/sync-protocol.md`](docs/sync-protocol.md) and
 [`docs/adr/0001-mvp-sync-decisions.md`](docs/adr/0001-mvp-sync-decisions.md).
@@ -41,9 +42,10 @@ pnpm --filter @obsidian-sync/api device:revoke <device-id>
 ```
 
 The local PostgreSQL container binds to `127.0.0.1:25432`; API routes are
-`GET /health/live`, `GET /health/ready`, `POST /v1/devices/pair`, and
-authenticated `GET/POST /v1/vaults`. Swagger UI is at `/docs`; the OpenAPI JSON
-is at `/docs-json`.
+`GET /health/live`, `GET /health/ready`, `POST /v1/devices/pair`, authenticated
+`GET/POST /v1/vaults`, `POST /v1/vaults/:vaultId/notes/push`, and
+`GET /v1/vaults/:vaultId/notes/pull`. Swagger UI is at `/docs`; the OpenAPI
+JSON is at `/docs-json`.
 
 Validation commands:
 
@@ -51,6 +53,7 @@ Validation commands:
 pnpm test
 pnpm typecheck
 pnpm --filter @obsidian-sync/api build
+pnpm --filter @obsidian-sync/api openapi:check
 ```
 
 See [the Git workflow](docs/git-workflow.md). All pull requests target
