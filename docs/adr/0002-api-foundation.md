@@ -26,7 +26,8 @@
 
 - There is no self-service user registration or account recovery flow.
 - A stolen device token remains valid until explicitly revoked.
-- This milestone exposes liveness/readiness, pairing, and Vault create/list;
-  note push/pull and conflict resolution remain later work.
+- This milestone exposes liveness/readiness, pairing, Vault create/list, and
+  idempotent note push plus bounded cursor-based pull. User-facing manual
+  conflict resolution remains later work.
 - Credentials must travel over HTTPS outside loopback. TLS termination is an
   installation concern for the self-hosted deployment milestone.

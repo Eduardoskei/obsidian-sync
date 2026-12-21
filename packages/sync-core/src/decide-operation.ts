@@ -56,6 +56,10 @@ export function decideOperation(
     };
   }
 
+  if (operation.kind === "delete" && current?.deleted) {
+    return { status: "already-deleted", note: current };
+  }
+
   if (current === null || current.deleted) {
     return {
       status: "manual-resolution",

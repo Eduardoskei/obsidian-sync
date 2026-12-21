@@ -29,6 +29,12 @@ importers:
       '@nestjs/swagger':
         specifier: ^11.4.8
         version: 11.4.8(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.14)(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)
+      '@obsidian-sync/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@obsidian-sync/sync-core':
+        specifier: workspace:*
+        version: link:../../packages/sync-core
       '@prisma/adapter-pg':
         specifier: ^7.2.0
         version: 7.10.1

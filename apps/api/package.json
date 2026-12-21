@@ -13,13 +13,16 @@
     "prisma:deploy": "prisma migrate deploy",
     "owner:init": "tsx scripts/owner-init.ts",
     "pairing:create": "tsx scripts/pairing-create.ts",
-    "device:revoke": "tsx scripts/device-revoke.ts"
+    "device:revoke": "tsx scripts/device-revoke.ts",
+    "openapi:check": "tsx scripts/openapi-check.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.11",
     "@nestjs/core": "^11.1.11",
     "@nestjs/platform-express": "^11.1.11",
     "@nestjs/swagger": "^11.4.8",
+    "@obsidian-sync/contracts": "workspace:*",
+    "@obsidian-sync/sync-core": "workspace:*",
     "@prisma/adapter-pg": "^7.2.0",
     "@prisma/client": "^7.2.0",
     "class-transformer": "^0.5.1",

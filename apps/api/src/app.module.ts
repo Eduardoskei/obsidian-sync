@@ -5,10 +5,12 @@ import { PairingController } from "./pairing/pairing.controller.js";
 import { PairingService } from "./pairing/pairing.service.js";
 import { DeviceAuthGuard } from "./devices/device-auth.guard.js";
 import { VaultsController } from "./vaults/vaults.controller.js";
+import { NotesController } from "./notes/notes.controller.js";
+import { NotesService } from "./notes/notes.service.js";
 
 @Module({
   imports: [PrismaModule],
-  controllers: [HealthController, PairingController, VaultsController],
-  providers: [PairingService, DeviceAuthGuard],
+  controllers: [HealthController, PairingController, VaultsController, NotesController],
+  providers: [PairingService, DeviceAuthGuard, NotesService],
 })
 export class AppModule {}

@@ -17,9 +17,9 @@ export class PairDeviceDto {
 }
 
 export class PairDeviceResponseDto {
-  @ApiProperty({ description: "Stable ID of the paired device.", format: "uuid" })
+  @ApiProperty({ type: String, description: "Stable ID of the paired device.", format: "uuid" })
   deviceId!: string;
 
-  @ApiProperty({ description: "Bearer token returned once. Store it on the device and never log it.", example: "base64url-random-device-token" })
+  @ApiProperty({ type: String, description: "Bearer token returned once. Store it on the device and never log it.", example: "base64url-random-device-token" })
   deviceToken!: string;
 }
