@@ -9,8 +9,9 @@ the primary constraint.
 Stage 1 defines the sync protocol and implements the pure conflict decision
 core. Stage 2 adds the NestJS API, PostgreSQL schema, single-use device
 pairing, revocation, health checks, and Vault discovery. The API milestone now
-also includes idempotent note push and bounded cursor-based pull. The Obsidian
-plugin and user-facing manual conflict resolution remain later milestones.
+also includes idempotent note push and bounded cursor-based pull. Stage 3 has
+started with an Obsidian plugin that pairs a device and selects a remote Vault;
+durable local note sync and conflict resolution are the next plugin work.
 
 See [`docs/sync-protocol.md`](docs/sync-protocol.md) and
 [`docs/adr/0001-mvp-sync-decisions.md`](docs/adr/0001-mvp-sync-decisions.md).
@@ -55,7 +56,15 @@ pnpm test:integration # requires PostgreSQL and applied Prisma migrations
 pnpm typecheck
 pnpm --filter @obsidian-sync/api build
 pnpm --filter @obsidian-sync/api openapi:check
+pnpm --filter @obsidian-sync/obsidian-plugin typecheck
+pnpm build:plugin
 ```
+
+For plugin development, use a separate Obsidian test Vault. Build the plugin,
+then copy `apps/vault-sync/manifest.json` and `apps/vault-sync/main.js` into
+`.obsidian/plugins/vault-sync/` in that test Vault. Enable **Vault Sync** under
+Community plugins. The plugin stores its device token with its local plugin
+data without encryption.
 
 See [the Git workflow](docs/git-workflow.md). All pull requests target
 `development`; CI validates the workspace, tests, Prisma schema, and API build.
