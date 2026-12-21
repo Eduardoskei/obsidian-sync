@@ -51,6 +51,7 @@ Validation commands:
 
 ```sh
 pnpm test
+pnpm test:integration # requires PostgreSQL and applied Prisma migrations
 pnpm typecheck
 pnpm --filter @obsidian-sync/api build
 pnpm --filter @obsidian-sync/api openapi:check

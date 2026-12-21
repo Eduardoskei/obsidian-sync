@@ -60,7 +60,7 @@ export class NotesService {
 
     return this.prisma.$transaction(async (tx) => {
       // Serialize retries across all Vaults before consulting the global receipt key.
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${device.id}:${input.opId}`}, 0))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${device.id}:${input.opId}`}, 0))`;
       const vault = await tx.vault.findFirst({ where: { id: vaultId, userId: device.userId }, select: { id: true } });
       if (!vault) throw new NotFoundException("Vault not found");
       const prior = await tx.operationReceipt.findUnique({ where: { deviceId_operationId: { deviceId: device.id, operationId: input.opId } } });
@@ -73,7 +73,7 @@ export class NotesService {
       await tx.$queryRaw`SELECT id FROM vaults WHERE id = ${vaultId}::uuid FOR UPDATE`;
       const currentRow = await tx.note.findUnique({ where: { id: input.noteId }, select: { id: true, vaultId: true, path: true, content: true, version: true, contentHash: true, deletedAt: true } });
       const current = currentRow ? snapshot(currentRow) : null;
-      if (currentRow && currentRow.vaultId !== vaultId && input.kind !== "create") throw new NotFoundException("Note not found in this Vault");
+      if ((!currentRow || currentRow.vaultId !== vaultId) && input.kind !== "create") throw new NotFoundException("Note not found in this Vault");
       const operation = {
         ...input,
         deviceId: device.id,
@@ -88,6 +88,25 @@ export class NotesService {
         if (!Number.isSafeInteger(cursor)) throw new Error("Vault cursor exceeded JavaScript safe integer range");
         await tx.syncChange.create({ data: { vaultId, cursor: updatedVault.nextCursor, operationId, sourceDeviceId: device.id, noteId: note.noteId, kind, snapshot: note as unknown as Prisma.InputJsonValue } });
       };
+
+      if (decision.status === "conflict-preserved" && input.kind === "update") {
+        const deviceName = (await tx.device.findUnique({ where: { id: device.id }, select: { name: true } }))?.name ?? "device";
+        let path = conflictPath(current!.path, deviceName, input.opId, now);
+        let suffix = 0;
+        while (await tx.note.findFirst({ where: { vaultId, path, deletedAt: null }, select: { id: true } })) {
+          path = conflictPath(current!.path, deviceName, input.opId, now, ++suffix);
+        }
+        const conflictNote: NoteSnapshot = {
+          noteId: decision.conflictNoteId,
+          path,
+          content: input.content!,
+          version: 1,
+          deleted: false,
+          contentHash: hash(input.content!),
+        };
+        await tx.note.create({ data: { id: conflictNote.noteId, vaultId, path, content: conflictNote.content, version: 1, contentHash: conflictNote.contentHash } });
+        await writeChange(conflictNote, "conflict-copy", input.opId);
+      }
 
       if (decision.status === "applied") {
         const note = { ...decision.note, contentHash: hash(decision.note.content) };
