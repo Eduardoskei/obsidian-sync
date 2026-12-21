@@ -13,6 +13,20 @@ jobs:
   validate:
     name: Validate workspace
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: obsidian_sync
+          POSTGRES_USER: obsidian_sync
+          POSTGRES_PASSWORD: obsidian_sync_dev
+        ports:
+          - 25432:5432
+        options: >-
+          --health-cmd "pg_isready -U obsidian_sync -d obsidian_sync"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
     env:
       DATABASE_URL: postgresql://obsidian_sync:obsidian_sync_dev@localhost:25432/obsidian_sync?schema=public
     steps:
@@ -39,11 +53,17 @@ jobs:
       - name: Validate Prisma schema
         run: pnpm --filter @obsidian-sync/api exec prisma validate
 
+      - name: Apply database migrations
+        run: pnpm --filter @obsidian-sync/api prisma:deploy
+
       - name: Typecheck workspace
         run: pnpm typecheck
 
       - name: Run tests
         run: pnpm test
+
+      - name: Run API integration tests
+        run: pnpm test:integration
 
       - name: Build API
         run: pnpm --filter @obsidian-sync/api build
