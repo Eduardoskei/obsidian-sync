@@ -1,0 +1,27 @@
+import type { NoteOperation } from "@obsidian-sync/contracts";
+
+/** Last known server state for a note tracked by this device. */
+export interface LocalNoteState {
+  noteId: string;
+  path: string;
+  version: number;
+  contentHash: string | null;
+  deleted: boolean;
+}
+
+/** Durable synchronization state for one selected remote Vault. */
+export interface VaultSyncState {
+  /** Highest server cursor fully applied to the local Vault. */
+  cursor: number;
+  /** Current known server state, indexed by stable note ID. */
+  notes: Record<string, LocalNoteState>;
+  /** Operations persisted locally and awaiting a durable server result. */
+  outbox: NoteOperation[];
+}
+
+/** State keyed by remote Vault ID so switching Vaults does not mix cursors. */
+export type VaultSyncStates = Record<string, VaultSyncState>;
+
+export function createEmptyVaultSyncState(): VaultSyncState {
+  return { cursor: 0, notes: {}, outbox: [] };
+}

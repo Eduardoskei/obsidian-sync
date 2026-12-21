@@ -8,6 +8,9 @@
     "dev": "node esbuild.config.mjs --watch",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
+  "dependencies": {
+    "@obsidian-sync/contracts": "workspace:*"
+  },
   "devDependencies": {
     "esbuild": "^0.28.2",
     "obsidian": "^1.13.0"

@@ -1,9 +1,12 @@
+import type { VaultSyncStates } from "./sync-state.js";
+
 export interface PluginSettings {
   serverUrl: string;
   deviceName: string;
   deviceId: string;
   deviceToken: string;
   vaultId: string;
+  syncStates: VaultSyncStates;
 }
 
 export const DEFAULT_SETTINGS: PluginSettings = {
@@ -12,6 +15,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   deviceId: "",
   deviceToken: "",
   vaultId: "",
+  syncStates: {},
 };
 
 export interface RemoteVault {
