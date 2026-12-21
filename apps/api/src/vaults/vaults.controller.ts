@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, Get, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, ConflictException, Controller, Get, Inject, Post, Req, UseGuards, ValidationPipe } from "@nestjs/common";
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiConflictResponse, ApiCreatedResponse, ApiInternalServerErrorResponse, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
 import { Prisma } from "../generated/prisma/client.js";
 import { DeviceAuthGuard, type AuthenticatedRequest } from "../devices/device-auth.guard.js";
@@ -10,7 +10,7 @@ import { CreateVaultDto, VaultResponseDto } from "./vaults.dto.js";
 @ApiTags("vaults")
 @ApiBearerAuth("device-token")
 export class VaultsController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   @Get()
   @ApiOperation({ summary: "List Vaults available to the authenticated device" })
@@ -33,7 +33,7 @@ export class VaultsController {
   @ApiUnauthorizedResponse({ description: "The device token is missing, invalid, or revoked." })
   @ApiConflictResponse({ description: "A Vault with this name already exists for the owner." })
   @ApiInternalServerErrorResponse({ description: "The Vault could not be persisted." })
-  async create(@Req() request: AuthenticatedRequest, @Body() body: CreateVaultDto) {
+  async create(@Req() request: AuthenticatedRequest, @Body(new ValidationPipe({ expectedType: CreateVaultDto, whitelist: true, forbidNonWhitelisted: true, transform: true })) body: CreateVaultDto) {
     try {
       return await this.prisma.vault.create({
         data: { userId: request.device.userId, name: body.name },

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { Injectable, UnauthorizedException } from "@nestjs/common";
+import { Inject, Injectable, UnauthorizedException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service.js";
 
 function hashSecret(secret: string): string {
@@ -8,7 +8,7 @@ function hashSecret(secret: string): string {
 
 @Injectable()
 export class PairingService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   async pair(code: string, deviceName: string): Promise<{ deviceId: string; deviceToken: string }> {
     const codeHash = hashSecret(code);

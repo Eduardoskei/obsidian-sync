@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type { NoteSnapshot, OperationResult, PullPage } from "@obsidian-sync/contracts";
 import { Prisma } from "../generated/prisma/client.js";
 import { decideOperation } from "@obsidian-sync/sync-core";
@@ -50,7 +50,7 @@ function conflictPath(path: string, deviceName: string, operationId: string, whe
 
 @Injectable()
 export class NotesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   async push(device: AuthenticatedDevice, vaultId: string, input: PushNoteDto): Promise<OperationResult> {
     if (input.kind === "create" && input.baseVersion !== null) throw new BadRequestException("create operations require baseVersion: null");
