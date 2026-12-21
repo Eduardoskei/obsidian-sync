@@ -1,0 +1,23 @@
+{
+  "name": "obsidian-sync",
+  "private": true,
+  "packageManager": "pnpm@10.30.3",
+  "scripts": {
+    "test": "pnpm --filter @obsidian-sync/sync-core test",
+    "typecheck": "pnpm --filter @obsidian-sync/contracts typecheck && pnpm --filter @obsidian-sync/sync-core typecheck && pnpm --filter @obsidian-sync/api typecheck",
+    "dev:api": "pnpm --filter @obsidian-sync/api start:dev",
+    "db:up": "docker compose up -d postgres",
+    "db:down": "docker compose down"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/engines",
+      "esbuild",
+      "prisma"
+    ]
+  }
+}

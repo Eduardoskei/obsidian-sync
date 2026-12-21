@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [development]
+  push:
+    branches: [development]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate workspace
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://obsidian_sync:obsidian_sync_dev@localhost:25432/obsidian_sync?schema=public
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10.30.3
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma Client
+        run: pnpm --filter @obsidian-sync/api prisma:generate
+
+      - name: Validate Prisma schema
+        run: pnpm --filter @obsidian-sync/api exec prisma validate
+
+      - name: Typecheck workspace
+        run: pnpm typecheck
+
+      - name: Run tests
+        run: pnpm test
+
+      - name: Build API
+        run: pnpm --filter @obsidian-sync/api build

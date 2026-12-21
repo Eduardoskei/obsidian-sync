@@ -1,0 +1,27 @@
+import "dotenv/config";
+import "reflect-metadata";
+import { json } from "express";
+import { NestFactory } from "@nestjs/core";
+import { ValidationPipe } from "@nestjs/common";
+import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
+import { AppModule } from "./app.module.js";
+
+async function bootstrap(): Promise<void> {
+  const app = await NestFactory.create(AppModule, { bodyParser: false });
+  app.use(json({ limit: "3mb", strict: true }));
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+
+  const openApiConfig = new DocumentBuilder()
+    .setTitle("Obsidian Sync API")
+    .setDescription("Self-hosted API for pairing devices and discovering personal Vaults.")
+    .setVersion("0.1.0")
+    .addBearerAuth({ type: "http", scheme: "bearer", bearerFormat: "opaque" }, "device-token")
+    .build();
+  const openApiDocument = SwaggerModule.createDocument(app, openApiConfig);
+  SwaggerModule.setup("docs", app, openApiDocument);
+
+  app.enableShutdownHooks();
+  await app.listen(Number(process.env.PORT ?? 3000), "0.0.0.0");
+}
+
+void bootstrap();

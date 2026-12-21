@@ -1,0 +1,115 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+  previewFeatures = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String        @id @default(uuid()) @db.Uuid
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  devices      Device[]
+  pairingCodes PairingCode[]
+  vaults       Vault[]
+
+  @@map("users")
+}
+
+model Device {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  name       String    @db.VarChar(100)
+  tokenHash  String    @unique @map("token_hash") @db.Char(64)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt DateTime? @map("last_seen_at") @db.Timestamptz(3)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  changes    SyncChange[]
+  operations OperationReceipt[]
+
+  @@index([userId, revokedAt])
+  @@map("devices")
+}
+
+model PairingCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  String    @unique @map("code_hash") @db.Char(64)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("pairing_codes")
+}
+
+model Vault {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  name      String   @db.VarChar(100)
+  nextCursor BigInt  @default(0) @map("next_cursor")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notes     Note[]
+  changes   SyncChange[]
+  operations OperationReceipt[]
+
+  @@unique([userId, name])
+  @@index([userId, createdAt])
+  @@map("vaults")
+}
+
+model Note {
+  id          String    @id @db.Uuid
+  vaultId     String    @map("vault_id") @db.Uuid
+  path        String    @db.VarChar(1024)
+  content     String?
+  version     Int       @default(1)
+  contentHash String?   @map("content_hash") @db.Char(64)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(3)
+  vault       Vault     @relation(fields: [vaultId], references: [id], onDelete: Cascade)
+
+  @@index([vaultId, deletedAt])
+  @@unique([vaultId, path], where: { deletedAt: null }, map: "notes_live_vault_path_key")
+  @@map("notes")
+}
+
+model SyncChange {
+  id             String   @id @default(uuid()) @db.Uuid
+  vaultId        String   @map("vault_id") @db.Uuid
+  cursor         BigInt
+  operationId    String   @map("operation_id") @db.Uuid
+  sourceDeviceId String   @map("source_device_id") @db.Uuid
+  noteId         String   @map("note_id") @db.Uuid
+  kind           String   @db.VarChar(32)
+  snapshot       Json
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  vault          Vault    @relation(fields: [vaultId], references: [id], onDelete: Cascade)
+  sourceDevice   Device   @relation(fields: [sourceDeviceId], references: [id], onDelete: Restrict)
+
+  @@unique([vaultId, cursor])
+  @@map("sync_changes")
+}
+
+model OperationReceipt {
+  id         String   @id @default(uuid()) @db.Uuid
+  deviceId   String   @map("device_id") @db.Uuid
+  vaultId    String   @map("vault_id") @db.Uuid
+  operationId String  @map("operation_id") @db.Uuid
+  result     Json
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  device     Device   @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  vault      Vault    @relation(fields: [vaultId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, operationId])
+  @@index([vaultId, createdAt])
+  @@map("operation_receipts")
+}
