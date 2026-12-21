@@ -5,7 +5,8 @@
   "scripts": {
     "test": "pnpm --filter @obsidian-sync/sync-core test",
     "test:integration": "pnpm --filter @obsidian-sync/api test:integration",
-    "typecheck": "pnpm --filter @obsidian-sync/contracts typecheck && pnpm --filter @obsidian-sync/sync-core typecheck && pnpm --filter @obsidian-sync/api typecheck",
+    "typecheck": "pnpm --filter @obsidian-sync/contracts typecheck && pnpm --filter @obsidian-sync/sync-core typecheck && pnpm --filter @obsidian-sync/api typecheck && pnpm --filter @obsidian-sync/obsidian-plugin typecheck",
+    "build:plugin": "pnpm --filter @obsidian-sync/obsidian-plugin build",
     "dev:api": "pnpm --filter @obsidian-sync/api start:dev",
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down"

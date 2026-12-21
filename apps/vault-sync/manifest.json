@@ -1,0 +1,9 @@
+{
+  "id": "vault-sync",
+  "name": "Vault Sync",
+  "version": "0.1.0",
+  "minAppVersion": "1.13.0",
+  "description": "Synchronize Markdown notes with a self-hosted server.",
+  "author": "Obsidian Sync Project",
+  "isDesktopOnly": false
+}
