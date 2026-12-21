@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Inject, Param, ParseUUIDPipe, Post, Query, Req, UseGuards, ValidationPipe } from "@nestjs/common";
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiConflictResponse, ApiCreatedResponse, ApiInternalServerErrorResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiParam, ApiResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
 import { DeviceAuthGuard, type AuthenticatedRequest } from "../devices/device-auth.guard.js";
 import { NotesService } from "./notes.service.js";
@@ -9,7 +9,7 @@ import { NoteSnapshotDto, OperationResultDto, PullNotesQueryDto, PullPageDto, Pu
 @ApiTags("notes")
 @ApiBearerAuth("device-token")
 export class NotesController {
-  constructor(private readonly notes: NotesService) {}
+  constructor(@Inject(NotesService) private readonly notes: NotesService) {}
 
   @Post("push")
   @ApiOperation({ summary: "Push one idempotent note operation", description: "Applies create, update, rename, or delete using optimistic note versions. Stale content updates are preserved as conflict copies; stale rename/delete operations require manual resolution." })
@@ -22,7 +22,7 @@ export class NotesController {
   @ApiConflictResponse({ description: "The operation ID was already used for another Vault." })
   @ApiResponse({ status: 413, description: "The encoded request body exceeds the API request limit." })
   @ApiInternalServerErrorResponse({ description: "The operation could not be committed." })
-  push(@Req() request: AuthenticatedRequest, @Param("vaultId", new ParseUUIDPipe()) vaultId: string, @Body() body: PushNoteDto) {
+  push(@Req() request: AuthenticatedRequest, @Param("vaultId", new ParseUUIDPipe()) vaultId: string, @Body(new ValidationPipe({ expectedType: PushNoteDto, whitelist: true, forbidNonWhitelisted: true, transform: true })) body: PushNoteDto) {
     return this.notes.push(request.device, vaultId, body);
   }
 
@@ -34,7 +34,7 @@ export class NotesController {
   @ApiUnauthorizedResponse({ description: "The device token is missing, invalid, or revoked." })
   @ApiNotFoundResponse({ description: "The Vault is not available to this owner." })
   @ApiInternalServerErrorResponse({ description: "Changes could not be loaded." })
-  pull(@Req() request: AuthenticatedRequest, @Param("vaultId", new ParseUUIDPipe()) vaultId: string, @Query() query: PullNotesQueryDto) {
+  pull(@Req() request: AuthenticatedRequest, @Param("vaultId", new ParseUUIDPipe()) vaultId: string, @Query(new ValidationPipe({ expectedType: PullNotesQueryDto, whitelist: true, forbidNonWhitelisted: true, transform: true })) query: PullNotesQueryDto) {
     return this.notes.pull(request.device, vaultId, query);
   }
 }
