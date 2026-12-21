@@ -2,16 +2,32 @@ import { Notice, Plugin } from "obsidian";
 import { SyncApiClient, normalizeServerUrl } from "./api-client.js";
 import { DEFAULT_SETTINGS, type PluginSettings, type RemoteVault } from "./settings.js";
 import { VaultSyncSettingTab } from "./settings-tab.js";
+import { SyncStateStore } from "./sync-state-store.js";
+import type { LocalNoteState } from "./sync-state.js";
+import type { NoteOperation } from "@obsidian-sync/contracts";
 
 export default class VaultSyncPlugin extends Plugin {
   settings: PluginSettings = { ...DEFAULT_SETTINGS };
   remoteVaults: RemoteVault[] = [];
   pairingCode = "";
+  syncState!: SyncStateStore;
   private settingTab?: VaultSyncSettingTab;
+  private settingsWriteTail: Promise<void> = Promise.resolve();
 
   async onload(): Promise<void> {
     const saved = await this.loadData() as Partial<PluginSettings> | null;
     this.settings = { ...DEFAULT_SETTINGS, ...saved };
+    this.settings.syncStates ??= {};
+    this.syncState = new SyncStateStore(this.settings.syncStates, async (syncStates) => {
+      const previous = this.settings.syncStates;
+      this.settings.syncStates = syncStates;
+      try {
+        await this.persistSettings();
+      } catch (error) {
+        this.settings.syncStates = previous;
+        throw error;
+      }
+    });
     this.settingTab = new VaultSyncSettingTab(this.app, this);
     this.addSettingTab(this.settingTab);
   }
@@ -25,7 +41,7 @@ export default class VaultSyncPlugin extends Plugin {
       this.remoteVaults = [];
     }
     this.settings.serverUrl = next;
-    await this.saveData(this.settings);
+    await this.persistSettings();
   }
 
   async pairDevice(): Promise<void> {
@@ -36,7 +52,7 @@ export default class VaultSyncPlugin extends Plugin {
       this.settings.deviceToken = paired.deviceToken;
       this.settings.vaultId = "";
       this.pairingCode = "";
-      await this.saveData(this.settings);
+      await this.persistSettings();
       this.settingTab?.update();
       await this.refreshVaults();
       new Notice("Device paired with the sync server.");
@@ -51,13 +67,39 @@ export default class VaultSyncPlugin extends Plugin {
       this.remoteVaults = await client.listVaults(this.settings.deviceToken);
       if (this.settings.vaultId && !this.remoteVaults.some((vault) => vault.id === this.settings.vaultId)) {
         this.settings.vaultId = "";
-        await this.saveData(this.settings);
+        await this.persistSettings();
       }
       this.settingTab?.update();
       new Notice(`Loaded ${this.remoteVaults.length} remote Vault${this.remoteVaults.length === 1 ? "" : "s"}.`);
     } catch (error) {
       new Notice(`Could not load Vaults: ${errorMessage(error)}`);
     }
+  }
+
+  getVaultSyncState(vaultId = this.settings.vaultId) {
+    if (!vaultId) throw new Error("Select a remote Vault before accessing its sync state.");
+    return this.syncState.get(vaultId);
+  }
+
+  enqueueNoteOperation(operation: NoteOperation, vaultId = this.settings.vaultId): Promise<void> {
+    if (!vaultId) throw new Error("Select a remote Vault before queueing a note operation.");
+    return this.syncState.enqueue(vaultId, operation);
+  }
+
+  acknowledgeNoteOperation(opId: string, notes: LocalNoteState[] = [], vaultId = this.settings.vaultId): Promise<void> {
+    if (!vaultId) throw new Error("Select a remote Vault before acknowledging a note operation.");
+    return this.syncState.acknowledge(vaultId, opId, notes);
+  }
+
+  checkpointPulledChanges(cursor: number, notes: LocalNoteState[], vaultId = this.settings.vaultId): Promise<void> {
+    if (!vaultId) throw new Error("Select a remote Vault before checkpointing pulled changes.");
+    return this.syncState.checkpointPull(vaultId, cursor, notes);
+  }
+
+  private persistSettings(): Promise<void> {
+    const write = this.settingsWriteTail.then(() => this.saveData(this.settings));
+    this.settingsWriteTail = write.catch(() => undefined);
+    return write;
   }
 }
 
