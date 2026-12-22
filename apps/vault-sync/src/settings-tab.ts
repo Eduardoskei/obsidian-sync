@@ -18,6 +18,7 @@ export class VaultSyncSettingTab extends PluginSettingTab {
 
   getSettingDefinitions(): SettingDefinitionItem<keyof PluginSettings & string>[] {
     const vaultOptions = Object.fromEntries(this.plugin.remoteVaults.map((vault) => [vault.id, vault.name]));
+    const pendingConflicts = this.plugin.getPendingManualResolutions();
     if (this.plugin.settings.vaultId && !(this.plugin.settings.vaultId in vaultOptions)) {
       vaultOptions[this.plugin.settings.vaultId] = "Selected Vault (refresh to update)";
     }
@@ -82,6 +83,28 @@ export class VaultSyncSettingTab extends PluginSettingTab {
             disabled: () => !this.plugin.settings.deviceToken || !this.plugin.settings.vaultId,
             action: () => this.plugin.syncNow(),
           },
+          ...pendingConflicts.map(({ opId, conflict }) => ({
+            name: `Conflict: ${conflict.canonicalNote.path}`,
+            desc: conflict.operation.kind === "rename"
+              ? conflict.canonicalNote.deleted
+                ? `The server deleted version ${conflict.canonicalNote.version}; choose whether to keep that deletion or recreate the local note at “${conflict.attemptedPath ?? conflict.operation.path}”.`
+                : `The server kept version ${conflict.canonicalNote.version} at “${conflict.canonicalNote.path}”; your rename to “${conflict.attemptedPath ?? conflict.operation.path}” needs a choice.`
+              : `The server kept version ${conflict.canonicalNote.version} at “${conflict.canonicalNote.path}”; your delete needs a choice.`,
+            render: (setting: Setting) => {
+              setting.addButton((button) => button
+                .setButtonText("Keep server version")
+                .setTooltip(conflict.operation.kind === "rename"
+                  ? conflict.canonicalNote.deleted
+                    ? "Move the local renamed note to the device trash and keep the server deletion."
+                    : "Move the local renamed note to the device trash and restore the server path."
+                  : "Restore the current server note in this local Vault.")
+                .onClick(() => { void this.plugin.resolveManualConflict(opId, "server"); }));
+              setting.addButton((button) => button
+                .setButtonText("Retry local change")
+                .setTooltip("Create a new operation using the latest server version, then sync again.")
+                .onClick(() => { void this.plugin.resolveManualConflict(opId, "local"); }));
+            },
+          })),
         ],
       },
       {

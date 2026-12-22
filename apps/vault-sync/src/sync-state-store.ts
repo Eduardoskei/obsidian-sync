@@ -1,5 +1,5 @@
 import type { NoteOperation, NoteSnapshot } from "@obsidian-sync/contracts";
-import { createEmptyVaultSyncState, type LocalNoteState, type VaultSyncState, type VaultSyncStates } from "./sync-state.js";
+import { createEmptyVaultSyncState, type LocalNoteState, type PendingManualResolution, type VaultSyncState, type VaultSyncStates } from "./sync-state.js";
 
 function cloneVaultState(state: VaultSyncState): VaultSyncState {
   return {
@@ -9,6 +9,11 @@ function cloneVaultState(state: VaultSyncState): VaultSyncState {
     pendingConflicts: Object.fromEntries(Object.entries(state.pendingConflicts ?? {}).map(([opId, conflict]) => [opId, {
       canonicalNote: { ...conflict.canonicalNote },
       conflictNoteId: conflict.conflictNoteId,
+    }])),
+    manualResolutions: Object.fromEntries(Object.entries(state.manualResolutions ?? {}).map(([opId, conflict]) => [opId, {
+      operation: { ...conflict.operation },
+      canonicalNote: { ...conflict.canonicalNote },
+      ...(conflict.attemptedPath ? { attemptedPath: conflict.attemptedPath } : {}),
     }])),
     pendingRenames: Object.fromEntries(Object.entries(state.pendingRenames ?? {}).map(([noteId, rename]) => [noteId, { ...rename }])),
   };
@@ -100,6 +105,74 @@ export class SyncStateStore {
         [vaultId]: {
           ...current,
           notes: { ...current.notes, [note.noteId]: { ...note } },
+          pendingRenames,
+        },
+      };
+    });
+  }
+
+  recordManualResolution(vaultId: string, opId: string, conflict: PendingManualResolution): Promise<void> {
+    return this.transact((states) => {
+      const current = states[vaultId] ?? createEmptyVaultSyncState();
+      return {
+        ...states,
+        [vaultId]: {
+          ...current,
+          manualResolutions: {
+            ...(current.manualResolutions ?? {}),
+            [opId]: {
+              operation: { ...conflict.operation },
+              canonicalNote: { ...conflict.canonicalNote },
+              ...(conflict.attemptedPath ? { attemptedPath: conflict.attemptedPath } : {}),
+            },
+          },
+        },
+      };
+    });
+  }
+
+  keepServerVersion(vaultId: string, opId: string, note: LocalNoteState): Promise<void> {
+    return this.transact((states) => {
+      const current = states[vaultId] ?? createEmptyVaultSyncState();
+      const conflict = current.manualResolutions?.[opId];
+      if (!conflict) throw new Error("The manual conflict is no longer pending.");
+      const manualResolutions = { ...(current.manualResolutions ?? {}) };
+      delete manualResolutions[opId];
+      const pendingRenames = { ...(current.pendingRenames ?? {}) };
+      delete pendingRenames[conflict.operation.noteId];
+      return {
+        ...states,
+        [vaultId]: {
+          ...current,
+          notes: { ...current.notes, [note.noteId]: { ...note } },
+          outbox: current.outbox.filter((operation) => operation.opId !== opId),
+          manualResolutions,
+          pendingRenames,
+        },
+      };
+    });
+  }
+
+  retryManualResolution(vaultId: string, opId: string, replacement: NoteOperation): Promise<void> {
+    return this.transact((states) => {
+      const current = states[vaultId] ?? createEmptyVaultSyncState();
+      const conflict = current.manualResolutions?.[opId];
+      if (!conflict) throw new Error("The manual conflict is no longer pending.");
+      const manualResolutions = { ...(current.manualResolutions ?? {}) };
+      delete manualResolutions[opId];
+      const outbox = current.outbox.filter((operation) => operation.opId !== opId);
+      const duplicate = outbox.find((operation) => operation.opId === replacement.opId);
+      if (duplicate && !sameOperation(duplicate, replacement)) throw new Error("The replacement operation ID is already used.");
+      const pendingRenames = { ...(current.pendingRenames ?? {}) };
+      if (replacement.kind === "create" || replacement.noteId !== conflict.operation.noteId) {
+        delete pendingRenames[conflict.operation.noteId];
+      }
+      return {
+        ...states,
+        [vaultId]: {
+          ...current,
+          outbox: duplicate ? outbox : [...outbox, { ...replacement }],
+          manualResolutions,
           pendingRenames,
         },
       };

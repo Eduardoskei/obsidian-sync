@@ -3,7 +3,7 @@ import { TFile, TFolder, type App } from "obsidian";
 import { SyncApiClient } from "./api-client.js";
 import type { PluginSettings } from "./settings.js";
 import { SyncStateStore } from "./sync-state-store.js";
-import type { LocalNoteState } from "./sync-state.js";
+import type { LocalNoteState, PendingManualResolution } from "./sync-state.js";
 
 interface LocalNote {
   path: string;
@@ -145,7 +145,14 @@ export class SyncEngine {
       return;
     }
     if (result.status === "manual-resolution") {
-      throw new Error(`The server requires manual resolution for note ${operation.noteId}. The operation remains in the outbox.`);
+      if (!result.note) throw new Error(`The server returned an incomplete manual-resolution result for note ${operation.noteId}.`);
+      const conflict: PendingManualResolution = {
+        operation,
+        canonicalNote: result.note,
+        ...(result.attemptedPath ? { attemptedPath: result.attemptedPath } : {}),
+      };
+      await this.stateStore.recordManualResolution(this.vaultId, operation.opId, conflict);
+      throw new Error(`Manual resolution is pending for “${result.note.path}”. Choose the server version or retry the local change in plugin settings.`);
     }
     throw new Error(`The server rejected note operation ${operation.opId}; the operation remains in the outbox.`);
   }
@@ -204,6 +211,70 @@ export class SyncEngine {
   private async pushOperation(operation: NoteOperation, deviceToken: string): Promise<void> {
     await this.stateStore.enqueue(this.vaultId, operation);
     await this.sendQueuedOperation(operation, deviceToken);
+  }
+
+  async keepServerVersion(opId: string): Promise<void> {
+    const state = this.stateStore.get(this.vaultId);
+    const conflict = state.manualResolutions[opId];
+    if (!conflict) throw new Error("The manual conflict is no longer pending.");
+
+    if (conflict.operation.kind === "rename") {
+      const attemptedPath = conflict.attemptedPath ?? conflict.operation.path;
+      if (attemptedPath !== conflict.canonicalNote.path) {
+        const otherNote = Object.values(state.notes).find((note) =>
+          !note.deleted && note.noteId !== conflict.canonicalNote.noteId && note.path === attemptedPath,
+        );
+        if (otherNote) throw new Error(`Another tracked note already uses “${attemptedPath}”; it was left untouched.`);
+        const attemptedFile = this.app.vault.getAbstractFileByPath(attemptedPath);
+        if (attemptedFile instanceof TFolder) throw new Error(`A folder exists at “${attemptedPath}”; it was left untouched.`);
+        if (attemptedFile instanceof TFile) await this.app.vault.trash(attemptedFile, true);
+      }
+    }
+
+    await this.writeSnapshot(
+      conflict.canonicalNote,
+      undefined,
+      state.notes[conflict.canonicalNote.noteId],
+      true,
+      true,
+    );
+    await this.stateStore.keepServerVersion(this.vaultId, opId, toLocalState(conflict.canonicalNote));
+  }
+
+  async retryLocalVersion(opId: string): Promise<void> {
+    const conflict = this.stateStore.get(this.vaultId).manualResolutions[opId];
+    if (!conflict) throw new Error("The manual conflict is no longer pending.");
+    const operation = conflict.operation;
+    if (operation.kind === "rename" && conflict.canonicalNote.deleted) {
+      const path = conflict.attemptedPath ?? operation.path;
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (!(file instanceof TFile)) throw new Error(`The renamed local note “${path}” is missing; it cannot be retried as a new note.`);
+      const replacement: NoteOperation = {
+        opId: crypto.randomUUID(),
+        deviceId: operation.deviceId,
+        noteId: crypto.randomUUID(),
+        kind: "create",
+        baseVersion: null,
+        path,
+        content: await this.app.vault.cachedRead(file),
+      };
+      await this.stateStore.retryManualResolution(this.vaultId, opId, replacement);
+      return;
+    }
+    const base = {
+      ...operation,
+      opId: crypto.randomUUID(),
+      baseVersion: conflict.canonicalNote.version,
+    };
+    let replacement: NoteOperation;
+    if (operation.kind === "rename") {
+      replacement = { ...base, kind: "rename", baseVersion: conflict.canonicalNote.version, path: conflict.attemptedPath ?? operation.path };
+    } else if (operation.kind === "delete") {
+      replacement = { ...base, kind: "delete", baseVersion: conflict.canonicalNote.version };
+    } else {
+      throw new Error(`This ${operation.kind} conflict cannot be retried from the manual-resolution panel.`);
+    }
+    await this.stateStore.retryManualResolution(this.vaultId, opId, replacement);
   }
 
   private async applyChanges(changes: ChangeRecord[]): Promise<LocalNoteState[]> {
@@ -271,6 +342,7 @@ export class SyncEngine {
     expectedCurrentHash?: string,
     known?: LocalNoteState,
     allowMissingKnown = false,
+    forceOverwrite = false,
   ): Promise<void> {
     if (isIgnoredPath(snapshot.path)) throw new Error(`The server returned an ignored Vault path: ${snapshot.path}.`);
 
@@ -280,13 +352,13 @@ export class SyncEngine {
       if (!existing) return;
       if (!(existing instanceof TFile)) throw new Error(`A folder exists at deleted note path “${deletePath}”.`);
       const currentHash = await hashContent(await this.app.vault.cachedRead(existing));
-      if (expectedCurrentHash && currentHash !== expectedCurrentHash) {
+      if (!forceOverwrite && expectedCurrentHash && currentHash !== expectedCurrentHash) {
         throw new Error(`The local note “${deletePath}” changed while syncing; it was left untouched.`);
       }
-      if (!expectedCurrentHash && known && currentHash !== known.contentHash) {
+      if (!forceOverwrite && !expectedCurrentHash && known && currentHash !== known.contentHash) {
         throw new Error(`The local note “${deletePath}” has unpushed edits; it was left untouched.`);
       }
-      if (!expectedCurrentHash && !known) {
+      if (!forceOverwrite && !expectedCurrentHash && !known) {
         throw new Error(`An untracked local note exists at deleted path “${deletePath}”; it was left untouched.`);
       }
       await this.app.vault.trash(existing, true);
@@ -301,6 +373,10 @@ export class SyncEngine {
       if (destination instanceof TFile) {
         const destinationHash = await hashContent(await this.app.vault.cachedRead(destination));
         if (!oldFile && destinationHash === targetHash) return;
+        if (forceOverwrite) {
+          await this.app.vault.modify(destination, snapshot.content);
+          return;
+        }
         if (expectedCurrentHash && destinationHash === expectedCurrentHash) {
           await this.app.vault.modify(destination, snapshot.content);
           return;
@@ -309,15 +385,15 @@ export class SyncEngine {
       }
       if (oldFile instanceof TFile) {
         const oldHash = await hashContent(await this.app.vault.cachedRead(oldFile));
-        if (expectedCurrentHash && oldHash !== expectedCurrentHash) {
+        if (!forceOverwrite && expectedCurrentHash && oldHash !== expectedCurrentHash) {
           throw new Error(`The local note “${known.path}” changed while syncing; it was left untouched.`);
         }
-        if (!expectedCurrentHash && oldHash !== known.contentHash) {
+        if (!forceOverwrite && !expectedCurrentHash && oldHash !== known.contentHash) {
           throw new Error(`The local note “${known.path}” has unpushed edits; it was left untouched.`);
         }
         await this.ensureParentFolder(snapshot.path);
         await this.renameRemoteFile(oldFile, snapshot.path);
-      } else if (!oldFile) {
+      } else if (!oldFile && !forceOverwrite) {
         throw new Error(`The local note “${known.path}” disappeared while its remote path changed; it was left untouched.`);
       }
     }
@@ -328,13 +404,13 @@ export class SyncEngine {
       const currentContent = await this.app.vault.cachedRead(existing);
       const currentHash = await hashContent(currentContent);
       if (currentHash === targetHash) return;
-      if (expectedCurrentHash && currentHash !== expectedCurrentHash) {
+      if (!forceOverwrite && expectedCurrentHash && currentHash !== expectedCurrentHash) {
         throw new Error(`The local note “${snapshot.path}” changed while syncing; it was left untouched.`);
       }
-      if (!expectedCurrentHash && known && currentHash !== known.contentHash) {
+      if (!forceOverwrite && !expectedCurrentHash && known && currentHash !== known.contentHash) {
         throw new Error(`The local note “${snapshot.path}” has unpushed edits; it was left untouched.`);
       }
-      if (!expectedCurrentHash && !known) {
+      if (!forceOverwrite && !expectedCurrentHash && !known) {
         throw new Error(`An untracked local note already exists at “${snapshot.path}”; it was left untouched.`);
       }
       await this.app.vault.modify(existing, snapshot.content);

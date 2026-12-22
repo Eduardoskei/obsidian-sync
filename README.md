@@ -15,9 +15,10 @@ and manually syncs Markdown note creates, updates, renames, and deletions.
 Renames are recorded while the plugin is loaded; when a rename cannot be
 identified safely, sync stops instead of guessing. Remote deletions go to the
 device's trash. Server conflicts that require manual resolution remain pending
-in the outbox and need a later resolution UI. On first sync, if both Vaults
-already contain untracked notes, the plugin stops without changing files; one
-side must be empty for automatic bootstrap.
+in the outbox and can be resolved from plugin settings by keeping the server
+version or retrying the local change against the latest server version. On
+first sync, if both Vaults already contain untracked notes, the plugin stops
+without changing files; one side must be empty for automatic bootstrap.
 
 See [`docs/sync-protocol.md`](docs/sync-protocol.md) and
 [`docs/adr/0001-mvp-sync-decisions.md`](docs/adr/0001-mvp-sync-decisions.md).
