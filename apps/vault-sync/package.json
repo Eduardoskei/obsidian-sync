@@ -7,6 +7,7 @@
     "build": "node esbuild.config.mjs",
     "build:dev": "node esbuild.config.mjs --development",
     "dev": "node esbuild.config.mjs --watch",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

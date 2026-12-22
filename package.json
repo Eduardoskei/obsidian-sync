@@ -3,7 +3,7 @@
   "private": true,
   "packageManager": "pnpm@10.30.3",
   "scripts": {
-    "test": "pnpm --filter @obsidian-sync/sync-core test",
+    "test": "pnpm --filter @obsidian-sync/sync-core test && pnpm --filter @obsidian-sync/obsidian-plugin test",
     "test:integration": "pnpm --filter @obsidian-sync/api test:integration",
     "typecheck": "pnpm --filter @obsidian-sync/contracts typecheck && pnpm --filter @obsidian-sync/sync-core typecheck && pnpm --filter @obsidian-sync/api typecheck && pnpm --filter @obsidian-sync/obsidian-plugin typecheck",
     "build:plugin": "pnpm --filter @obsidian-sync/obsidian-plugin build",
