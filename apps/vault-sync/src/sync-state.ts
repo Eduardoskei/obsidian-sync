@@ -1,5 +1,11 @@
 import type { NoteOperation, NoteSnapshot } from "@obsidian-sync/contracts";
 
+export interface PendingManualResolution {
+  operation: NoteOperation;
+  canonicalNote: NoteSnapshot;
+  attemptedPath?: string;
+}
+
 /** Last known server state for a note tracked by this device. */
 export interface LocalNoteState {
   noteId: string;
@@ -19,6 +25,8 @@ export interface VaultSyncState {
   outbox: NoteOperation[];
   /** Server snapshots for local operations preserved as conflict copies. */
   pendingConflicts: Record<string, { canonicalNote: NoteSnapshot; conflictNoteId: string }>;
+  /** Local operations that the server rejected as stale and need a user choice. */
+  manualResolutions: Record<string, PendingManualResolution>;
   /** Local paths moved since the last acknowledged rename operation. */
   pendingRenames: Record<string, { oldPath: string; newPath: string }>;
 }
@@ -27,5 +35,5 @@ export interface VaultSyncState {
 export type VaultSyncStates = Record<string, VaultSyncState>;
 
 export function createEmptyVaultSyncState(): VaultSyncState {
-  return { cursor: 0, notes: {}, outbox: [], pendingConflicts: {}, pendingRenames: {} };
+  return { cursor: 0, notes: {}, outbox: [], pendingConflicts: {}, manualResolutions: {}, pendingRenames: {} };
 }

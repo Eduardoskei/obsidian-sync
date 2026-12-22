@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS, type PluginSettings, type RemoteVault } from "./setti
 import { VaultSyncSettingTab } from "./settings-tab.js";
 import { SyncStateStore } from "./sync-state-store.js";
 import { SyncEngine } from "./sync-engine.js";
-import type { LocalNoteState } from "./sync-state.js";
+import type { LocalNoteState, PendingManualResolution } from "./sync-state.js";
 import type { NoteOperation } from "@obsidian-sync/contracts";
 
 export default class VaultSyncPlugin extends Plugin {
@@ -117,17 +117,7 @@ export default class VaultSyncPlugin extends Plugin {
     this.syncStatus = "Syncing…";
     this.settingTab?.update();
     try {
-      const client = new SyncApiClient(normalizeServerUrl(this.settings.serverUrl));
-      const engine = new SyncEngine(
-        this.app,
-        this.settings,
-        this.syncState,
-        client,
-        this.settings.vaultId,
-        (message) => { this.syncStatus = message; new Notice(message); },
-        (file, newPath) => this.renameRemoteFile(file, newPath),
-      );
-      await engine.sync();
+      await this.createSyncEngine().sync();
     } catch (error) {
       this.syncStatus = `Sync failed: ${errorMessage(error)}`;
       new Notice(this.syncStatus);
@@ -135,6 +125,35 @@ export default class VaultSyncPlugin extends Plugin {
       this.syncInProgress = false;
       this.settingTab?.update();
     }
+  }
+
+  getPendingManualResolutions(): Array<{ opId: string; conflict: PendingManualResolution }> {
+    if (!this.settings.vaultId) return [];
+    const state = this.syncState.get(this.settings.vaultId);
+    return Object.entries(state.manualResolutions).map(([opId, conflict]) => ({ opId, conflict }));
+  }
+
+  async resolveManualConflict(opId: string, choice: "server" | "local"): Promise<void> {
+    if (this.syncInProgress) return;
+    if (!this.settings.vaultId) return;
+    this.syncInProgress = true;
+    this.syncStatus = "Resolving conflict…";
+    this.settingTab?.update();
+    try {
+      const engine = this.createSyncEngine();
+      if (choice === "server") await engine.keepServerVersion(opId);
+      else await engine.retryLocalVersion(opId);
+      this.syncStatus = choice === "server" ? "Kept the server version." : "Queued a retry using the latest server version.";
+      new Notice(this.syncStatus);
+    } catch (error) {
+      this.syncStatus = `Conflict resolution failed: ${errorMessage(error)}`;
+      new Notice(this.syncStatus);
+      return;
+    } finally {
+      this.syncInProgress = false;
+      this.settingTab?.update();
+    }
+    await this.syncNow();
   }
 
   private persistSettings(): Promise<void> {
@@ -183,6 +202,20 @@ export default class VaultSyncPlugin extends Plugin {
     } finally {
       window.setTimeout(() => this.suppressedRemoteRenames.delete(key), 1000);
     }
+  }
+
+  private createSyncEngine(): SyncEngine {
+    if (!this.settings.vaultId) throw new Error("Select a remote Vault before syncing.");
+    const client = new SyncApiClient(normalizeServerUrl(this.settings.serverUrl));
+    return new SyncEngine(
+      this.app,
+      this.settings,
+      this.syncState,
+      client,
+      this.settings.vaultId,
+      (message) => { this.syncStatus = message; new Notice(message); },
+      (file, newPath) => this.renameRemoteFile(file, newPath),
+    );
   }
 }
 
