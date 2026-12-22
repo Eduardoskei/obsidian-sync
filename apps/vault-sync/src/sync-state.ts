@@ -19,11 +19,13 @@ export interface VaultSyncState {
   outbox: NoteOperation[];
   /** Server snapshots for local operations preserved as conflict copies. */
   pendingConflicts: Record<string, { canonicalNote: NoteSnapshot; conflictNoteId: string }>;
+  /** Local paths moved since the last acknowledged rename operation. */
+  pendingRenames: Record<string, { oldPath: string; newPath: string }>;
 }
 
 /** State keyed by remote Vault ID so switching Vaults does not mix cursors. */
 export type VaultSyncStates = Record<string, VaultSyncState>;
 
 export function createEmptyVaultSyncState(): VaultSyncState {
-  return { cursor: 0, notes: {}, outbox: [], pendingConflicts: {} };
+  return { cursor: 0, notes: {}, outbox: [], pendingConflicts: {}, pendingRenames: {} };
 }

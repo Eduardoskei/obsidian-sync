@@ -11,10 +11,13 @@ core. Stage 2 adds the NestJS API, PostgreSQL schema, single-use device
 pairing, revocation, health checks, and Vault discovery. The API milestone now
 also includes idempotent note push and bounded cursor-based pull. Stage 3 has
 started with an Obsidian plugin that pairs a device, selects a remote Vault,
-and manually syncs Markdown note creates, updates, and pulls. Local or remote
-renames and deletions are not handled yet. On first sync, if both Vaults already
-contain untracked notes, the plugin stops without changing files; one side must
-be empty for automatic bootstrap.
+and manually syncs Markdown note creates, updates, renames, and deletions.
+Renames are recorded while the plugin is loaded; when a rename cannot be
+identified safely, sync stops instead of guessing. Remote deletions go to the
+device's trash. Server conflicts that require manual resolution remain pending
+in the outbox and need a later resolution UI. On first sync, if both Vaults
+already contain untracked notes, the plugin stops without changing files; one
+side must be empty for automatic bootstrap.
 
 See [`docs/sync-protocol.md`](docs/sync-protocol.md) and
 [`docs/adr/0001-mvp-sync-decisions.md`](docs/adr/0001-mvp-sync-decisions.md).

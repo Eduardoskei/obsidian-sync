@@ -86,7 +86,7 @@ export class VaultSyncSettingTab extends PluginSettingTab {
       },
       {
         name: "Credential storage",
-        desc: "The device token and pending note operations are stored with this plugin's local data. They are not encrypted by this plugin.",
+        desc: "The device token, sync metadata, and pending note operations are stored with this plugin's local data. They are not encrypted by this plugin.",
       },
     ];
   }

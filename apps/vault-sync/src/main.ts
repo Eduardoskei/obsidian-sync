@@ -1,4 +1,4 @@
-import { Notice, Plugin } from "obsidian";
+import { Notice, Plugin, TFile, TFolder, type TAbstractFile } from "obsidian";
 import { SyncApiClient, normalizeServerUrl } from "./api-client.js";
 import { DEFAULT_SETTINGS, type PluginSettings, type RemoteVault } from "./settings.js";
 import { VaultSyncSettingTab } from "./settings-tab.js";
@@ -15,7 +15,9 @@ export default class VaultSyncPlugin extends Plugin {
   syncState!: SyncStateStore;
   private settingTab?: VaultSyncSettingTab;
   private settingsWriteTail: Promise<void> = Promise.resolve();
+  private renameCaptureTail: Promise<void> = Promise.resolve();
   private syncInProgress = false;
+  private suppressedRemoteRenames = new Set<string>();
 
   async onload(): Promise<void> {
     const saved = await this.loadData() as Partial<PluginSettings> | null;
@@ -31,6 +33,12 @@ export default class VaultSyncPlugin extends Plugin {
         throw error;
       }
     });
+    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
+      const capture = this.renameCaptureTail.then(() => this.captureLocalRename(file as TAbstractFile, String(oldPath)));
+      this.renameCaptureTail = capture.catch((error) => {
+        new Notice(`Could not queue the note rename: ${errorMessage(error)}`);
+      });
+    }));
     this.settingTab = new VaultSyncSettingTab(this.app, this);
     this.addSettingTab(this.settingTab);
   }
@@ -117,6 +125,7 @@ export default class VaultSyncPlugin extends Plugin {
         client,
         this.settings.vaultId,
         (message) => { this.syncStatus = message; new Notice(message); },
+        (file, newPath) => this.renameRemoteFile(file, newPath),
       );
       await engine.sync();
     } catch (error) {
@@ -133,8 +142,54 @@ export default class VaultSyncPlugin extends Plugin {
     this.settingsWriteTail = write.catch(() => undefined);
     return write;
   }
+
+  private async captureLocalRename(file: TAbstractFile, oldPath: string): Promise<void> {
+    const key = `${oldPath}\0${file.path}`;
+    if (this.suppressedRemoteRenames.delete(key)) return;
+    const vaultId = this.settings.vaultId;
+    if (!vaultId || isIgnoredPath(oldPath) || isIgnoredPath(file.path)) return;
+    if (file instanceof TFile && file.extension.toLowerCase() !== "md") return;
+
+    const state = this.syncState.get(vaultId);
+    const currentPaths = new Map<string, string>();
+    for (const note of Object.values(state.notes)) {
+      if (note.deleted) continue;
+      currentPaths.set(note.noteId, state.pendingRenames[note.noteId]?.newPath ?? note.path);
+    }
+    for (const operation of state.outbox) {
+      if (operation.kind === "create" && !currentPaths.has(operation.noteId)) {
+        currentPaths.set(operation.noteId, operation.path);
+      }
+    }
+
+    const folderRename = file instanceof TFolder;
+    const affected = [...currentPaths.entries()].filter(([, path]) => folderRename
+      ? path.startsWith(`${oldPath}/`)
+      : path === oldPath);
+    for (const [noteId, oldNotePath] of affected) {
+      const newNotePath = folderRename
+        ? `${file.path}${oldNotePath.slice(oldPath.length)}`
+        : file.path;
+      await this.syncState.recordRename(vaultId, noteId, oldNotePath, newNotePath);
+    }
+  }
+
+  private async renameRemoteFile(file: TFile, newPath: string): Promise<void> {
+    const oldPath = file.path;
+    const key = `${oldPath}\0${newPath}`;
+    this.suppressedRemoteRenames.add(key);
+    try {
+      await this.app.fileManager.renameFile(file, newPath);
+    } finally {
+      window.setTimeout(() => this.suppressedRemoteRenames.delete(key), 1000);
+    }
+  }
 }
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Unexpected error.";
+}
+
+function isIgnoredPath(path: string): boolean {
+  return path.split("/").some((segment) => [".obsidian", ".trash"].includes(segment.toLowerCase()));
 }
