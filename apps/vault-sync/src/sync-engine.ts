@@ -3,7 +3,7 @@ import { TFile, TFolder, type App } from "obsidian";
 import { SyncApiClient } from "./api-client.js";
 import type { PluginSettings } from "./settings.js";
 import { SyncStateStore } from "./sync-state-store.js";
-import type { LocalNoteState, VaultSyncState } from "./sync-state.js";
+import type { LocalNoteState } from "./sync-state.js";
 
 interface LocalNote {
   path: string;
@@ -26,6 +26,7 @@ export class SyncEngine {
     private readonly client: SyncApiClient,
     private readonly vaultId: string,
     private readonly onStatus: (message: string) => void,
+    private readonly renameRemoteFile: (file: TFile, newPath: string) => Promise<void>,
   ) {}
 
   async sync(): Promise<void> {
@@ -56,19 +57,52 @@ export class SyncEngine {
       }
     }
 
-    this.assertNoLocalRemovals(state, localNotes);
+    const initialSnapshots = new Map(latestSnapshots(initialPull.changes).map((note) => [note.noteId, note]));
+    for (const [noteId, rename] of Object.entries(state.pendingRenames)) {
+      const remote = initialSnapshots.get(noteId);
+      if (remote && !remote.deleted && remote.path === rename.newPath) {
+        await this.stateStore.observeRemoteNote(this.vaultId, toLocalState(remote));
+      }
+    }
 
     for (const operation of state.outbox) {
       await this.sendQueuedOperation(operation, deviceToken);
     }
 
     state = this.stateStore.get(this.vaultId);
+    const localPaths = new Set(localNotes.map((note) => note.path));
+    this.assertNoAmbiguousLocalMoves(state, localNotes);
+    const pendingConflictNoteIds = new Set(Object.values(state.pendingConflicts).map((conflict) => conflict.canonicalNote.noteId));
+    for (const note of Object.values(state.notes)) {
+      const rename = state.pendingRenames[note.noteId];
+      if (note.deleted || localPaths.has(note.path) || (rename && localPaths.has(rename.newPath)) || pendingConflictNoteIds.has(note.noteId)) continue;
+      await this.pushOperation({
+        opId: crypto.randomUUID(), deviceId, noteId: note.noteId, kind: "delete", baseVersion: note.version,
+      }, deviceToken);
+    }
+
+    state = this.stateStore.get(this.vaultId);
+    for (const [noteId, rename] of Object.entries(state.pendingRenames)) {
+      if (!localPaths.has(rename.newPath)) continue;
+      const note = state.notes[noteId];
+      if (Object.values(state.pendingConflicts).some((conflict) => conflict.canonicalNote.noteId === noteId)) continue;
+      if (!note || note.deleted) throw new Error(`The renamed note for “${rename.newPath}” is no longer available in sync state.`);
+      if (note.path !== rename.newPath) {
+        await this.pushOperation({
+          opId: crypto.randomUUID(), deviceId, noteId, kind: "rename", baseVersion: note.version, path: rename.newPath,
+        }, deviceToken);
+      }
+    }
+
+    state = this.stateStore.get(this.vaultId);
     const trackedByPath = new Map(Object.values(state.notes).filter((note) => !note.deleted).map((note) => [note.path, note]));
+    const renamedIdsByPath = new Map(Object.entries(state.pendingRenames).map(([noteId, rename]) => [rename.newPath, noteId]));
     const pendingNoteIds = new Set(state.outbox.map((operation) => operation.noteId));
     const pendingCreatePaths = new Set(state.outbox.flatMap((operation) => operation.kind === "create" ? [operation.path] : []));
     const operations: NoteOperation[] = [];
     for (const local of localNotes) {
-      const tracked = trackedByPath.get(local.path);
+      const renamedNoteId = renamedIdsByPath.get(local.path);
+      const tracked = trackedByPath.get(local.path) ?? (renamedNoteId ? state.notes[renamedNoteId] : undefined);
       if (!tracked) {
         if (pendingCreatePaths.has(local.path)) continue;
         operations.push({
@@ -76,7 +110,10 @@ export class SyncEngine {
           path: local.path, content: local.content,
         });
       } else if (tracked.contentHash !== local.contentHash) {
-        if (pendingNoteIds.has(tracked.noteId)) continue;
+        if (pendingNoteIds.has(tracked.noteId) || pendingConflictNoteIds.has(tracked.noteId)) continue;
+        if (renamedNoteId && tracked.path !== local.path) {
+          throw new Error(`Rename “${tracked.path}” to “${local.path}” was not accepted yet; the note was left unchanged remotely.`);
+        }
         operations.push({
           opId: crypto.randomUUID(), deviceId, noteId: tracked.noteId, kind: "update", baseVersion: tracked.version,
           content: local.content,
@@ -85,10 +122,10 @@ export class SyncEngine {
     }
 
     for (const operation of operations) {
-      await this.stateStore.enqueue(this.vaultId, operation);
-      await this.sendQueuedOperation(operation, deviceToken);
+      await this.pushOperation(operation, deviceToken);
     }
 
+    this.assertLocalInventoryUnchanged(localNotes, await this.readLocalNotes());
     const pulled = await this.pullAll(this.stateStore.get(this.vaultId).cursor, deviceToken);
     this.assertSupportedChanges(pulled.changes);
     const appliedNotes = await this.applyChanges(pulled.changes);
@@ -137,19 +174,36 @@ export class SyncEngine {
     }));
   }
 
-  private assertNoLocalRemovals(state: VaultSyncState, localNotes: LocalNote[]): void {
-    const localPaths = new Set(localNotes.map((note) => note.path));
-    const missing = Object.values(state.notes).find((note) => !note.deleted && !localPaths.has(note.path));
-    if (missing) {
-      throw new Error(`The tracked note “${missing.path}” is missing locally. Local deletions and renames are not synchronized in this step; no remote changes were applied.`);
+  private assertSupportedChanges(changes: ChangeRecord[]): void {
+    for (const change of changes) validateLocalPath(change.note.path);
+  }
+
+  private assertLocalInventoryUnchanged(before: LocalNote[], after: LocalNote[]): void {
+    const signature = (notes: LocalNote[]) => notes.map((note) => `${note.path}\0${note.contentHash}`).join("\n");
+    if (signature(before) !== signature(after)) {
+      throw new Error("The local Vault changed while sync was running. No remote changes were applied; run Sync now again.");
     }
   }
 
-  private assertSupportedChanges(changes: ChangeRecord[]): void {
-    const unsupported = changes.find((change) => change.kind === "rename" || change.kind === "delete" || change.note.deleted);
-    if (unsupported) {
-      throw new Error(`Remote ${unsupported.kind} for “${unsupported.note.path}” is not handled in this step. No pull cursor was advanced and local files were left unchanged.`);
+  private assertNoAmbiguousLocalMoves(state: ReturnType<SyncStateStore["get"]>, localNotes: LocalNote[]): void {
+    const localPaths = new Set(localNotes.map((note) => note.path));
+    const trackedPaths = new Set(Object.values(state.notes).filter((note) => !note.deleted).map((note) => note.path));
+    const pendingCreates = new Set(state.outbox.flatMap((operation) => operation.kind === "create" ? [operation.path] : []));
+    const renamedDestinations = new Set(Object.values(state.pendingRenames).map((rename) => rename.newPath));
+    const missingTracked = Object.values(state.notes).some((note) =>
+      !note.deleted && !localPaths.has(note.path) && !renamedDestinations.has(note.path) && !state.pendingRenames[note.noteId],
+    );
+    const newLocal = localNotes.some((note) =>
+      !trackedPaths.has(note.path) && !pendingCreates.has(note.path) && !renamedDestinations.has(note.path),
+    );
+    if (missingTracked && newLocal) {
+      throw new Error("A tracked note is missing while another untracked note exists. The plugin cannot safely tell a rename from a delete plus create; no files or remote notes were changed.");
     }
+  }
+
+  private async pushOperation(operation: NoteOperation, deviceToken: string): Promise<void> {
+    await this.stateStore.enqueue(this.vaultId, operation);
+    await this.sendQueuedOperation(operation, deviceToken);
   }
 
   private async applyChanges(changes: ChangeRecord[]): Promise<LocalNoteState[]> {
@@ -168,11 +222,32 @@ export class SyncEngine {
       }
       const conflictSnapshot = latest.get(pending.conflictNoteId) ?? conflictEvent.note;
       const canonicalSnapshot = latest.get(pending.canonicalNote.noteId) ?? pending.canonicalNote;
-      await this.writeSnapshot(conflictSnapshot, undefined, state.notes[conflictSnapshot.noteId]);
-      await this.writeSnapshot(canonicalSnapshot, await hashContent(operation.content), state.notes[canonicalSnapshot.noteId]);
+      const operationHash = await hashContent(operation.content);
+      const localRename = state.pendingRenames[operation.noteId];
+      const renamedFile = localRename ? this.app.vault.getAbstractFileByPath(localRename.newPath) : null;
+      const preserveAtRenamedPath = renamedFile instanceof TFile
+        && canonicalSnapshot.path !== localRename?.newPath
+        && await hashContent(await this.app.vault.cachedRead(renamedFile)) === operationHash
+        && conflictSnapshot.contentHash === operationHash;
+      if (!preserveAtRenamedPath) {
+        await this.writeSnapshot(conflictSnapshot, undefined, state.notes[conflictSnapshot.noteId]);
+      }
+      await this.writeSnapshot(
+        canonicalSnapshot,
+        operationHash,
+        state.notes[canonicalSnapshot.noteId],
+        Boolean(localRename),
+      );
       const conflictState = toLocalState(conflictSnapshot);
       const canonicalState = toLocalState(canonicalSnapshot);
-      await this.stateStore.resolveConflict(this.vaultId, opId, [conflictState, canonicalState]);
+      await this.stateStore.resolveConflict(
+        this.vaultId,
+        opId,
+        [conflictState, canonicalState],
+        preserveAtRenamedPath && localRename
+          ? { noteId: conflictSnapshot.noteId, oldPath: conflictSnapshot.path, newPath: localRename.newPath }
+          : undefined,
+      );
       applied.push(conflictState, canonicalState);
       handled.add(conflictSnapshot.noteId);
       handled.add(canonicalSnapshot.noteId);
@@ -180,6 +255,10 @@ export class SyncEngine {
 
     for (const snapshot of latest.values()) {
       if (handled.has(snapshot.noteId)) continue;
+      const currentRename = this.stateStore.get(this.vaultId).pendingRenames[snapshot.noteId];
+      if (currentRename && currentRename.newPath !== snapshot.path) {
+        throw new Error(`The local note “${currentRename.newPath}” was renamed while sync was running; it was left untouched.`);
+      }
       const known = state.notes[snapshot.noteId];
       await this.writeSnapshot(snapshot, undefined, known);
       applied.push(toLocalState(snapshot));
@@ -187,13 +266,64 @@ export class SyncEngine {
     return applied;
   }
 
-  private async writeSnapshot(snapshot: NoteSnapshot, expectedCurrentHash?: string, known?: LocalNoteState): Promise<void> {
-    if (snapshot.deleted || snapshot.content === null) throw new Error(`Cannot apply a deleted note snapshot for “${snapshot.path}” in this sync step.`);
+  private async writeSnapshot(
+    snapshot: NoteSnapshot,
+    expectedCurrentHash?: string,
+    known?: LocalNoteState,
+    allowMissingKnown = false,
+  ): Promise<void> {
     if (isIgnoredPath(snapshot.path)) throw new Error(`The server returned an ignored Vault path: ${snapshot.path}.`);
+
+    if (snapshot.deleted || snapshot.content === null) {
+      const deletePath = known?.path ?? snapshot.path;
+      const existing = this.app.vault.getAbstractFileByPath(deletePath);
+      if (!existing) return;
+      if (!(existing instanceof TFile)) throw new Error(`A folder exists at deleted note path “${deletePath}”.`);
+      const currentHash = await hashContent(await this.app.vault.cachedRead(existing));
+      if (expectedCurrentHash && currentHash !== expectedCurrentHash) {
+        throw new Error(`The local note “${deletePath}” changed while syncing; it was left untouched.`);
+      }
+      if (!expectedCurrentHash && known && currentHash !== known.contentHash) {
+        throw new Error(`The local note “${deletePath}” has unpushed edits; it was left untouched.`);
+      }
+      if (!expectedCurrentHash && !known) {
+        throw new Error(`An untracked local note exists at deleted path “${deletePath}”; it was left untouched.`);
+      }
+      await this.app.vault.trash(existing, true);
+      return;
+    }
+
+    const targetHash = snapshot.contentHash ?? await hashContent(snapshot.content);
+    if (known && known.path !== snapshot.path) {
+      const oldFile = this.app.vault.getAbstractFileByPath(known.path);
+      const destination = this.app.vault.getAbstractFileByPath(snapshot.path);
+      if (destination instanceof TFolder) throw new Error(`A folder already exists at note path “${snapshot.path}”.`);
+      if (destination instanceof TFile) {
+        const destinationHash = await hashContent(await this.app.vault.cachedRead(destination));
+        if (!oldFile && destinationHash === targetHash) return;
+        if (expectedCurrentHash && destinationHash === expectedCurrentHash) {
+          await this.app.vault.modify(destination, snapshot.content);
+          return;
+        }
+        throw new Error(`A local file already exists at renamed note path “${snapshot.path}”; it was left untouched.`);
+      }
+      if (oldFile instanceof TFile) {
+        const oldHash = await hashContent(await this.app.vault.cachedRead(oldFile));
+        if (expectedCurrentHash && oldHash !== expectedCurrentHash) {
+          throw new Error(`The local note “${known.path}” changed while syncing; it was left untouched.`);
+        }
+        if (!expectedCurrentHash && oldHash !== known.contentHash) {
+          throw new Error(`The local note “${known.path}” has unpushed edits; it was left untouched.`);
+        }
+        await this.ensureParentFolder(snapshot.path);
+        await this.renameRemoteFile(oldFile, snapshot.path);
+      } else if (!oldFile) {
+        throw new Error(`The local note “${known.path}” disappeared while its remote path changed; it was left untouched.`);
+      }
+    }
 
     const existing = this.app.vault.getAbstractFileByPath(snapshot.path);
     if (existing instanceof TFolder) throw new Error(`A folder already exists at note path “${snapshot.path}”.`);
-    const targetHash = snapshot.contentHash ?? await hashContent(snapshot.content);
     if (existing instanceof TFile) {
       const currentContent = await this.app.vault.cachedRead(existing);
       const currentHash = await hashContent(currentContent);
@@ -210,6 +340,7 @@ export class SyncEngine {
       await this.app.vault.modify(existing, snapshot.content);
       return;
     }
+    if (known && !allowMissingKnown) throw new Error(`The tracked local note “${known.path}” is missing; it was not recreated automatically.`);
     await this.ensureParentFolder(snapshot.path);
     await this.app.vault.create(snapshot.path, snapshot.content);
   }
@@ -229,7 +360,7 @@ export class SyncEngine {
 }
 
 function isIgnoredPath(path: string): boolean {
-  return path.split("/").some((segment) => segment.toLowerCase() === ".obsidian");
+  return path.split("/").some((segment) => [".obsidian", ".trash"].includes(segment.toLowerCase()));
 }
 
 function validateLocalPath(path: string): void {
@@ -239,8 +370,9 @@ function validateLocalPath(path: string): void {
     || !path
     || path.startsWith("/")
     || path.includes("\\")
+    || !path.toLowerCase().endsWith(".md")
     || new TextEncoder().encode(path).length > 1024
-    || segments.some((segment) => !segment || segment === "." || segment === ".." || segment.toLowerCase() === ".obsidian")
+    || segments.some((segment) => !segment || segment === "." || segment === ".." || [".obsidian", ".trash"].includes(segment.toLowerCase()))
   ) {
     throw new Error(`The local note path “${path}” is not supported by the sync API.`);
   }

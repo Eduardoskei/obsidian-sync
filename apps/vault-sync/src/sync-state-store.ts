@@ -10,6 +10,7 @@ function cloneVaultState(state: VaultSyncState): VaultSyncState {
       canonicalNote: { ...conflict.canonicalNote },
       conflictNoteId: conflict.conflictNoteId,
     }])),
+    pendingRenames: Object.fromEntries(Object.entries(state.pendingRenames ?? {}).map(([noteId, rename]) => [noteId, { ...rename }])),
   };
 }
 
@@ -55,14 +56,51 @@ export class SyncStateStore {
   acknowledge(vaultId: string, opId: string, notes: LocalNoteState[] = []): Promise<void> {
     return this.transact((states) => {
       const current = states[vaultId] ?? createEmptyVaultSyncState();
+      const acknowledged = current.outbox.find((operation) => operation.opId === opId);
       const nextNotes = { ...current.notes };
       for (const note of notes) nextNotes[note.noteId] = { ...note };
+      const pendingRenames = { ...(current.pendingRenames ?? {}) };
+      if (acknowledged?.kind === "delete") delete pendingRenames[acknowledged.noteId];
+      if (acknowledged?.kind === "rename") {
+        const rename = pendingRenames[acknowledged.noteId];
+        if (rename?.newPath === acknowledged.path) delete pendingRenames[acknowledged.noteId];
+        else if (rename) pendingRenames[acknowledged.noteId] = { oldPath: acknowledged.path, newPath: rename.newPath };
+      }
       return {
         ...states,
         [vaultId]: {
           ...current,
           notes: nextNotes,
           outbox: current.outbox.filter((operation) => operation.opId !== opId),
+          pendingRenames,
+        },
+      };
+    });
+  }
+
+  recordRename(vaultId: string, noteId: string, oldPath: string, newPath: string): Promise<void> {
+    return this.transact((states) => {
+      const current = states[vaultId] ?? createEmptyVaultSyncState();
+      const prior = current.pendingRenames?.[noteId];
+      const originalPath = prior?.oldPath ?? oldPath;
+      const pendingRenames = { ...(current.pendingRenames ?? {}) };
+      if (originalPath === newPath) delete pendingRenames[noteId];
+      else pendingRenames[noteId] = { oldPath: originalPath, newPath };
+      return { ...states, [vaultId]: { ...current, pendingRenames } };
+    });
+  }
+
+  observeRemoteNote(vaultId: string, note: LocalNoteState): Promise<void> {
+    return this.transact((states) => {
+      const current = states[vaultId] ?? createEmptyVaultSyncState();
+      const pendingRenames = { ...(current.pendingRenames ?? {}) };
+      if (pendingRenames[note.noteId]?.newPath === note.path) delete pendingRenames[note.noteId];
+      return {
+        ...states,
+        [vaultId]: {
+          ...current,
+          notes: { ...current.notes, [note.noteId]: { ...note } },
+          pendingRenames,
         },
       };
     });
@@ -84,13 +122,24 @@ export class SyncStateStore {
     });
   }
 
-  resolveConflict(vaultId: string, opId: string, notes: LocalNoteState[]): Promise<void> {
+  resolveConflict(
+    vaultId: string,
+    opId: string,
+    notes: LocalNoteState[],
+    pendingRename?: { noteId: string; oldPath: string; newPath: string },
+  ): Promise<void> {
     return this.transact((states) => {
       const current = states[vaultId] ?? createEmptyVaultSyncState();
       const nextNotes = { ...current.notes };
       for (const note of notes) nextNotes[note.noteId] = { ...note };
       const pendingConflicts = { ...current.pendingConflicts };
       delete pendingConflicts[opId];
+      const pendingRenames = { ...(current.pendingRenames ?? {}) };
+      const operation = current.outbox.find((item) => item.opId === opId);
+      if (operation) delete pendingRenames[operation.noteId];
+      if (pendingRename && pendingRename.oldPath !== pendingRename.newPath) {
+        pendingRenames[pendingRename.noteId] = { oldPath: pendingRename.oldPath, newPath: pendingRename.newPath };
+      }
       return {
         ...states,
         [vaultId]: {
@@ -98,6 +147,7 @@ export class SyncStateStore {
           notes: nextNotes,
           outbox: current.outbox.filter((operation) => operation.opId !== opId),
           pendingConflicts,
+          pendingRenames,
         },
       };
     });
@@ -111,8 +161,12 @@ export class SyncStateStore {
         throw new Error("The pull cursor must be a safe integer and cannot move backwards.");
       }
       const nextNotes = { ...current.notes };
+      const pendingRenames = { ...(current.pendingRenames ?? {}) };
       for (const note of notes) nextNotes[note.noteId] = { ...note };
-      return { ...states, [vaultId]: { ...current, cursor, notes: nextNotes } };
+      for (const note of notes) {
+        if (pendingRenames[note.noteId]?.newPath === note.path) delete pendingRenames[note.noteId];
+      }
+      return { ...states, [vaultId]: { ...current, cursor, notes: nextNotes, pendingRenames } };
     });
   }
 
