@@ -74,5 +74,10 @@ Community plugins. Pair the device, select a remote Vault, then use **Sync now**
 in plugin settings. The plugin stores its device token and pending note
 operations with its local plugin data without encryption.
 
+For testing against a development API over a private LAN IP, build with
+`pnpm --filter @obsidian-sync/obsidian-plugin build:dev`. This development
+build permits HTTP only for private IP addresses. The regular plugin build
+continues to require HTTPS for non-loopback servers.
+
 See [the Git workflow](docs/git-workflow.md). All pull requests target
 `development`; CI validates the workspace, tests, Prisma schema, and API build.
