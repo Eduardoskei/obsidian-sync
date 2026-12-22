@@ -3,7 +3,7 @@ import type { NoteOperation, OperationResult, PullPage } from "@obsidian-sync/co
 import type { RemoteVault } from "./settings.js";
 
 declare const __VAULT_SYNC_DEV__: boolean;
-export const ALLOW_PRIVATE_LAN_HTTP = __VAULT_SYNC_DEV__;
+export const ALLOW_PRIVATE_LAN_HTTP = typeof __VAULT_SYNC_DEV__ !== "undefined" && __VAULT_SYNC_DEV__;
 
 interface PairResponse {
   deviceId: string;
