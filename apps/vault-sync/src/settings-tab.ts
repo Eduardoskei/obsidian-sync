@@ -76,11 +76,17 @@ export class VaultSyncSettingTab extends PluginSettingTab {
                 control: { type: "dropdown" as const, key: "vaultId" as const, options: vaultOptions },
               }]
             : []),
+          {
+            name: "Sync now",
+            desc: this.plugin.syncStatus,
+            disabled: () => !this.plugin.settings.deviceToken || !this.plugin.settings.vaultId,
+            action: () => this.plugin.syncNow(),
+          },
         ],
       },
       {
         name: "Credential storage",
-        desc: "The device token is stored with this plugin's local data. It is not encrypted by this plugin.",
+        desc: "The device token and pending note operations are stored with this plugin's local data. They are not encrypted by this plugin.",
       },
     ];
   }

@@ -1,4 +1,4 @@
-import type { NoteOperation } from "@obsidian-sync/contracts";
+import type { NoteOperation, NoteSnapshot } from "@obsidian-sync/contracts";
 
 /** Last known server state for a note tracked by this device. */
 export interface LocalNoteState {
@@ -17,11 +17,13 @@ export interface VaultSyncState {
   notes: Record<string, LocalNoteState>;
   /** Operations persisted locally and awaiting a durable server result. */
   outbox: NoteOperation[];
+  /** Server snapshots for local operations preserved as conflict copies. */
+  pendingConflicts: Record<string, { canonicalNote: NoteSnapshot; conflictNoteId: string }>;
 }
 
 /** State keyed by remote Vault ID so switching Vaults does not mix cursors. */
 export type VaultSyncStates = Record<string, VaultSyncState>;
 
 export function createEmptyVaultSyncState(): VaultSyncState {
-  return { cursor: 0, notes: {}, outbox: [] };
+  return { cursor: 0, notes: {}, outbox: [], pendingConflicts: {} };
 }
