@@ -1,4 +1,5 @@
 import { requestUrl, type RequestUrlParam } from "obsidian";
+import type { NoteOperation, OperationResult, PullPage } from "@obsidian-sync/contracts";
 import type { RemoteVault } from "./settings.js";
 
 interface PairResponse {
@@ -22,6 +23,24 @@ export class SyncApiClient {
     return this.send<RemoteVault[]>({
       method: "GET",
       path: "/v1/vaults",
+      deviceToken,
+    });
+  }
+
+  async pushNote(vaultId: string, deviceToken: string, operation: NoteOperation): Promise<OperationResult> {
+    return this.send<OperationResult>({
+      method: "POST",
+      path: `/v1/vaults/${encodeURIComponent(vaultId)}/notes/push`,
+      deviceToken,
+      body: operation,
+    });
+  }
+
+  async pullNotes(vaultId: string, deviceToken: string, afterCursor: number, limit = 100): Promise<PullPage> {
+    const query = new URLSearchParams({ afterCursor: String(afterCursor), limit: String(limit) });
+    return this.send<PullPage>({
+      method: "GET",
+      path: `/v1/vaults/${encodeURIComponent(vaultId)}/notes/pull?${query.toString()}`,
       deviceToken,
     });
   }

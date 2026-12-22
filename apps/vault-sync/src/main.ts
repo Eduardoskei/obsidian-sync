@@ -3,6 +3,7 @@ import { SyncApiClient, normalizeServerUrl } from "./api-client.js";
 import { DEFAULT_SETTINGS, type PluginSettings, type RemoteVault } from "./settings.js";
 import { VaultSyncSettingTab } from "./settings-tab.js";
 import { SyncStateStore } from "./sync-state-store.js";
+import { SyncEngine } from "./sync-engine.js";
 import type { LocalNoteState } from "./sync-state.js";
 import type { NoteOperation } from "@obsidian-sync/contracts";
 
@@ -10,9 +11,11 @@ export default class VaultSyncPlugin extends Plugin {
   settings: PluginSettings = { ...DEFAULT_SETTINGS };
   remoteVaults: RemoteVault[] = [];
   pairingCode = "";
+  syncStatus = "Not synced yet.";
   syncState!: SyncStateStore;
   private settingTab?: VaultSyncSettingTab;
   private settingsWriteTail: Promise<void> = Promise.resolve();
+  private syncInProgress = false;
 
   async onload(): Promise<void> {
     const saved = await this.loadData() as Partial<PluginSettings> | null;
@@ -94,6 +97,35 @@ export default class VaultSyncPlugin extends Plugin {
   checkpointPulledChanges(cursor: number, notes: LocalNoteState[], vaultId = this.settings.vaultId): Promise<void> {
     if (!vaultId) throw new Error("Select a remote Vault before checkpointing pulled changes.");
     return this.syncState.checkpointPull(vaultId, cursor, notes);
+  }
+
+  async syncNow(): Promise<void> {
+    if (this.syncInProgress) return;
+    if (!this.settings.vaultId || !this.settings.deviceToken) {
+      new Notice("Pair this device and select a remote Vault before syncing.");
+      return;
+    }
+    this.syncInProgress = true;
+    this.syncStatus = "Syncing…";
+    this.settingTab?.update();
+    try {
+      const client = new SyncApiClient(normalizeServerUrl(this.settings.serverUrl));
+      const engine = new SyncEngine(
+        this.app,
+        this.settings,
+        this.syncState,
+        client,
+        this.settings.vaultId,
+        (message) => { this.syncStatus = message; new Notice(message); },
+      );
+      await engine.sync();
+    } catch (error) {
+      this.syncStatus = `Sync failed: ${errorMessage(error)}`;
+      new Notice(this.syncStatus);
+    } finally {
+      this.syncInProgress = false;
+      this.settingTab?.update();
+    }
   }
 
   private persistSettings(): Promise<void> {

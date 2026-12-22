@@ -1,4 +1,4 @@
-import type { NoteOperation } from "@obsidian-sync/contracts";
+import type { NoteOperation, NoteSnapshot } from "@obsidian-sync/contracts";
 import { createEmptyVaultSyncState, type LocalNoteState, type VaultSyncState, type VaultSyncStates } from "./sync-state.js";
 
 function cloneVaultState(state: VaultSyncState): VaultSyncState {
@@ -6,6 +6,10 @@ function cloneVaultState(state: VaultSyncState): VaultSyncState {
     cursor: state.cursor,
     notes: Object.fromEntries(Object.entries(state.notes).map(([noteId, note]) => [noteId, { ...note }])),
     outbox: state.outbox.map((operation) => ({ ...operation })),
+    pendingConflicts: Object.fromEntries(Object.entries(state.pendingConflicts ?? {}).map(([opId, conflict]) => [opId, {
+      canonicalNote: { ...conflict.canonicalNote },
+      conflictNoteId: conflict.conflictNoteId,
+    }])),
   };
 }
 
@@ -59,6 +63,41 @@ export class SyncStateStore {
           ...current,
           notes: nextNotes,
           outbox: current.outbox.filter((operation) => operation.opId !== opId),
+        },
+      };
+    });
+  }
+
+  recordConflict(vaultId: string, opId: string, canonicalNote: NoteSnapshot, conflictNoteId: string): Promise<void> {
+    return this.transact((states) => {
+      const current = states[vaultId] ?? createEmptyVaultSyncState();
+      return {
+        ...states,
+        [vaultId]: {
+          ...current,
+          pendingConflicts: {
+            ...current.pendingConflicts,
+            [opId]: { canonicalNote: { ...canonicalNote }, conflictNoteId },
+          },
+        },
+      };
+    });
+  }
+
+  resolveConflict(vaultId: string, opId: string, notes: LocalNoteState[]): Promise<void> {
+    return this.transact((states) => {
+      const current = states[vaultId] ?? createEmptyVaultSyncState();
+      const nextNotes = { ...current.notes };
+      for (const note of notes) nextNotes[note.noteId] = { ...note };
+      const pendingConflicts = { ...current.pendingConflicts };
+      delete pendingConflicts[opId];
+      return {
+        ...states,
+        [vaultId]: {
+          ...current,
+          notes: nextNotes,
+          outbox: current.outbox.filter((operation) => operation.opId !== opId),
+          pendingConflicts,
         },
       };
     });
