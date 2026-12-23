@@ -7,6 +7,8 @@ import { SyncEngine } from "./sync-engine.js";
 import type { LocalNoteState, PendingManualResolution } from "./sync-state.js";
 import type { NoteOperation } from "@obsidian-sync/contracts";
 
+const AUTOMATIC_SYNC_DEBOUNCE_MS = 5_000;
+
 export default class VaultSyncPlugin extends Plugin {
   settings: PluginSettings = { ...DEFAULT_SETTINGS };
   remoteVaults: RemoteVault[] = [];
@@ -18,6 +20,8 @@ export default class VaultSyncPlugin extends Plugin {
   private renameCaptureTail: Promise<void> = Promise.resolve();
   private syncInProgress = false;
   private suppressedRemoteRenames = new Set<string>();
+  private automaticSyncTimer?: number;
+  private automaticSyncPending = false;
 
   async onload(): Promise<void> {
     const saved = await this.loadData() as Partial<PluginSettings> | null;
@@ -38,7 +42,20 @@ export default class VaultSyncPlugin extends Plugin {
       this.renameCaptureTail = capture.catch((error) => {
         new Notice(`Could not queue the note rename: ${errorMessage(error)}`);
       });
+      if (isMarkdownChange(file as TAbstractFile, String(oldPath), true)) this.scheduleAutomaticSync();
     }));
+    this.registerEvent(this.app.vault.on("modify", (file) => {
+      if (isMarkdownChange(file as TAbstractFile)) this.scheduleAutomaticSync();
+    }));
+    this.registerEvent(this.app.vault.on("create", (file) => {
+      if (isMarkdownChange(file as TAbstractFile)) this.scheduleAutomaticSync();
+    }));
+    this.registerEvent(this.app.vault.on("delete", (file) => {
+      if (isMarkdownChange(file as TAbstractFile, undefined, true)) this.scheduleAutomaticSync();
+    }));
+    this.register(() => {
+      if (this.automaticSyncTimer !== undefined) window.clearTimeout(this.automaticSyncTimer);
+    });
     this.app.workspace.onLayoutReady(() => {
       if (!this.settings.deviceToken || !this.settings.vaultId) return;
       void this.syncNow();
@@ -128,7 +145,29 @@ export default class VaultSyncPlugin extends Plugin {
     } finally {
       this.syncInProgress = false;
       this.settingTab?.update();
+      if (this.automaticSyncPending && this.automaticSyncTimer === undefined) {
+        this.automaticSyncPending = false;
+        this.scheduleAutomaticSync(0);
+      }
     }
+  }
+
+  async setAutomaticSync(enabled: boolean): Promise<void> {
+    const previous = this.settings.automaticSync;
+    this.settings.automaticSync = enabled;
+    try {
+      await this.persistSettings();
+    } catch (error) {
+      this.settings.automaticSync = previous;
+      this.settingTab?.update();
+      throw error;
+    }
+    if (!enabled) {
+      if (this.automaticSyncTimer !== undefined) window.clearTimeout(this.automaticSyncTimer);
+      this.automaticSyncTimer = undefined;
+      this.automaticSyncPending = false;
+    }
+    this.settingTab?.update();
   }
 
   getPendingManualResolutions(): Array<{ opId: string; conflict: PendingManualResolution }> {
@@ -164,6 +203,20 @@ export default class VaultSyncPlugin extends Plugin {
     const write = this.settingsWriteTail.then(() => this.saveData(this.settings));
     this.settingsWriteTail = write.catch(() => undefined);
     return write;
+  }
+
+  private scheduleAutomaticSync(delay = AUTOMATIC_SYNC_DEBOUNCE_MS): void {
+    if (!this.settings.automaticSync || !this.settings.deviceToken || !this.settings.vaultId) return;
+    if (this.automaticSyncTimer !== undefined) window.clearTimeout(this.automaticSyncTimer);
+    this.automaticSyncTimer = window.setTimeout(() => {
+      this.automaticSyncTimer = undefined;
+      if (!this.settings.automaticSync || !this.settings.deviceToken || !this.settings.vaultId) return;
+      if (this.syncInProgress) {
+        this.automaticSyncPending = true;
+        return;
+      }
+      void this.renameCaptureTail.then(() => this.syncNow());
+    }, delay);
   }
 
   private async captureLocalRename(file: TAbstractFile, oldPath: string): Promise<void> {
@@ -229,4 +282,11 @@ function errorMessage(error: unknown): string {
 
 function isIgnoredPath(path: string): boolean {
   return path.split("/").some((segment) => [".obsidian", ".trash"].includes(segment.toLowerCase()));
+}
+
+function isMarkdownChange(file: TAbstractFile, oldPath?: string, includeFolders = false): boolean {
+  if (isIgnoredPath(file.path) || (oldPath !== undefined && isIgnoredPath(oldPath))) return false;
+  if (file instanceof TFolder) return includeFolders;
+  if (!(file instanceof TFile)) return false;
+  return file.extension.toLowerCase() === "md" || oldPath?.toLowerCase().endsWith(".md") === true;
 }

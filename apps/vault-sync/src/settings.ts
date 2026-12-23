@@ -6,6 +6,7 @@ export interface PluginSettings {
   deviceId: string;
   deviceToken: string;
   vaultId: string;
+  automaticSync: boolean;
   syncStates: VaultSyncStates;
 }
 
@@ -15,6 +16,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   deviceId: "",
   deviceToken: "",
   vaultId: "",
+  automaticSync: true,
   syncStates: {},
 };
 
