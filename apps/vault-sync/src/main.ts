@@ -108,6 +108,17 @@ export default class VaultSyncPlugin extends Plugin {
     }
   }
 
+  async createRemoteVault(name: string): Promise<RemoteVault> {
+    if (!this.settings.deviceToken) throw new Error("Pair this device before creating a remote Vault.");
+    const client = new SyncApiClient(normalizeServerUrl(this.settings.serverUrl));
+    const created = await client.createVault(this.settings.deviceToken, name.trim());
+    if (!this.remoteVaults.some((vault) => vault.id === created.id)) {
+      this.remoteVaults = [...this.remoteVaults, created];
+    }
+    this.settingTab?.update();
+    return created;
+  }
+
   getVaultSyncState(vaultId = this.settings.vaultId) {
     if (!vaultId) throw new Error("Select a remote Vault before accessing its sync state.");
     return this.syncState.get(vaultId);

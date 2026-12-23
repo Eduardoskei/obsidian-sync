@@ -30,6 +30,15 @@ export class SyncApiClient {
     });
   }
 
+  async createVault(deviceToken: string, name: string): Promise<RemoteVault> {
+    return this.send<RemoteVault>({
+      method: "POST",
+      path: "/v1/vaults",
+      deviceToken,
+      body: { name },
+    });
+  }
+
   async pushNote(vaultId: string, deviceToken: string, operation: NoteOperation): Promise<OperationResult> {
     const { deviceId: _deviceId, ...body } = operation;
     return this.send<OperationResult>({

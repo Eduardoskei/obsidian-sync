@@ -75,9 +75,11 @@ pnpm build:plugin
 For plugin development, use a separate Obsidian test Vault. Build the plugin,
 then copy `apps/vault-sync/manifest.json` and `apps/vault-sync/main.js` into
 `.obsidian/plugins/vault-sync/` in that test Vault. Enable **Vault Sync** under
-Community plugins. Pair the device, select a remote Vault, then use **Sync now**
-in plugin settings. Once paired and associated with a remote Vault, the plugin
-also syncs automatically when the Vault finishes opening and after local
+Community plugins. Pair the device, then create a remote Vault from plugin
+settings or refresh and select an existing one. Creating a Vault adds it to the
+list without selecting it; select it before using **Sync now**. Once paired
+and associated with a remote Vault, the plugin also syncs automatically when
+the Vault finishes opening and after local
 Markdown changes when automatic sync is enabled. Sync only runs while Obsidian
 is open; if startup sync fails, it reports the failure and tries again the next
 time the Vault opens. The plugin stores its device token and pending note

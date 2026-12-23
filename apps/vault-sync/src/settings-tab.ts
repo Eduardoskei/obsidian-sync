@@ -1,5 +1,6 @@
 import { Notice, PluginSettingTab, Setting, type App, type SettingDefinitionItem } from "obsidian";
 import { normalizeServerUrl } from "./api-client.js";
+import { CreateRemoteVaultModal } from "./create-remote-vault-modal.js";
 import type VaultSyncPlugin from "./main.js";
 import type { PluginSettings } from "./settings.js";
 
@@ -69,6 +70,12 @@ export class VaultSyncSettingTab extends PluginSettingTab {
             desc: "Load Vaults available to this device.",
             disabled: () => !this.plugin.settings.deviceToken,
             action: () => this.plugin.refreshVaults(),
+          },
+          {
+            name: "Create remote Vault",
+            desc: "Create a Vault on the server and add it to this list without changing the current selection.",
+            disabled: () => !this.plugin.settings.deviceToken,
+            action: () => new CreateRemoteVaultModal(this.app, this.plugin).open(),
           },
           ...(this.plugin.remoteVaults.length > 0
             ? [{
