@@ -10,11 +10,13 @@ datasource db {
 }
 
 model User {
-  id           String        @id @default(uuid()) @db.Uuid
-  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  devices      Device[]
-  pairingCodes PairingCode[]
-  vaults       Vault[]
+  id                  String        @id @default(uuid()) @db.Uuid
+  adminUsername       String?       @unique @map("admin_username") @db.VarChar(100)
+  adminPasswordHash   String?       @map("admin_password_hash") @db.VarChar(256)
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  devices             Device[]
+  pairingCodes        PairingCode[]
+  vaults              Vault[]
 
   @@map("users")
 }

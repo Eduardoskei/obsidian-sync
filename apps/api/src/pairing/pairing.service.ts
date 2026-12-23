@@ -10,6 +10,15 @@ function hashSecret(secret: string): string {
 export class PairingService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
+  async createPairingCode(userId: string): Promise<{ code: string; expiresAt: Date }> {
+    const code = randomBytes(18).toString("base64url");
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    await this.prisma.pairingCode.create({
+      data: { userId, codeHash: hashSecret(code), expiresAt },
+    });
+    return { code, expiresAt };
+  }
+
   async pair(code: string, deviceName: string): Promise<{ deviceId: string; deviceToken: string }> {
     const codeHash = hashSecret(code);
     const deviceToken = randomBytes(32).toString("base64url");

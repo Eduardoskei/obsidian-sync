@@ -10,13 +10,15 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   // Leave room for JSON escaping while the service enforces the 2 MiB UTF-8 content limit.
   app.use(json({ limit: "13mb", strict: true }));
+  app.enableCors({ origin: true, methods: ["GET", "POST", "OPTIONS"], allowedHeaders: ["Content-Type", "Authorization"] });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
 
   const openApiConfig = new DocumentBuilder()
     .setTitle("Obsidian Sync API")
-    .setDescription("Self-hosted API for pairing devices and discovering personal Vaults.")
+    .setDescription("Self-hosted API for administratively pairing devices and discovering personal Vaults.")
     .setVersion("0.1.0")
     .addBearerAuth({ type: "http", scheme: "bearer", bearerFormat: "opaque" }, "device-token")
+    .addBasicAuth({ type: "http", scheme: "basic" }, "pairing-admin")
     .build();
   const openApiDocument = SwaggerModule.createDocument(app, openApiConfig);
   SwaggerModule.setup("docs", app, openApiDocument);

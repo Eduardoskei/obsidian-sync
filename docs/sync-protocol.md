@@ -93,5 +93,9 @@ change, or when the user starts a sync manually.
 - Pairing codes are random, single-use, and valid for 10 minutes. Device tokens
   are random, stored only as SHA-256 hashes on the server, and do not expire
   automatically; revoke a device and pair it again to rotate its credential.
-- Credential storage on the plugin device and the first usable manual conflict
-  resolution UI remain decisions for plugin work.
+- An administrative username/password is provisioned once by the server CLI;
+  store its password as a scrypt hash. The public installation page sends those
+  credentials via HTTP Basic to `POST /v1/admin/pairing-codes` on the selected
+  server. The endpoint requires HTTPS remotely, returns the one-time code once,
+  and is available to browser origins through CORS. No admin session is stored.
+- Device token and local sync state are stored in plugin data without encryption.
