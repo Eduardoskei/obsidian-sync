@@ -1,4 +1,4 @@
-import { PluginSettingTab, Setting, type App, type SettingDefinitionItem } from "obsidian";
+import { Notice, PluginSettingTab, Setting, type App, type SettingDefinitionItem } from "obsidian";
 import { normalizeServerUrl } from "./api-client.js";
 import type VaultSyncPlugin from "./main.js";
 import type { PluginSettings } from "./settings.js";
@@ -82,6 +82,19 @@ export class VaultSyncSettingTab extends PluginSettingTab {
             desc: this.plugin.syncStatus,
             disabled: () => !this.plugin.settings.deviceToken || !this.plugin.settings.vaultId,
             action: () => this.plugin.syncNow(),
+          },
+          {
+            name: "Automatic sync",
+            desc: "Sync local Markdown changes 5 seconds after the last change. Remote changes are checked when a sync runs; there is no periodic polling.",
+            render: (setting: Setting) => {
+              setting.addToggle((toggle) => toggle
+                .setValue(this.plugin.settings.automaticSync)
+                .onChange((enabled) => {
+                  void this.plugin.setAutomaticSync(enabled).catch((error) => {
+                    new Notice(`Could not save automatic sync setting: ${error instanceof Error ? error.message : "Unexpected error."}`);
+                  });
+                }));
+            },
           },
           ...pendingConflicts.map(({ opId, conflict }) => ({
             name: `Conflict: ${conflict.canonicalNote.path}`,

@@ -74,6 +74,12 @@ persisted cursor. Ignore `.obsidian`. The plugin must suppress its own remote
 writes from becoming new local operations, while still reconciling after a
 crash between file application and cursor persistence.
 
+The Obsidian plugin starts a sync when the Vault opens and, by default, five
+seconds after a local Markdown note is created, modified, renamed, or deleted.
+The setting can be disabled. The plugin does not poll the server periodically;
+remote changes are discovered at startup, during a sync triggered by a local
+change, or when the user starts a sync manually.
+
 ## Defaults selected for the API milestone
 
 - Conflict paths use `name (conflict from <device> <UTC time> <op suffix>).md`;

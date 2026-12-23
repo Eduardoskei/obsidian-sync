@@ -19,6 +19,11 @@ in the outbox and can be resolved from plugin settings by keeping the server
 version or retrying the local change against the latest server version. On
 first sync, if both Vaults already contain untracked notes, the plugin stops
 without changing files; one side must be empty for automatic bootstrap.
+After pairing, the plugin syncs when the Vault opens and, by default, five
+seconds after a local Markdown note is created, modified, renamed, or deleted.
+This automatic behavior can be disabled in plugin settings. The plugin does
+not poll for remote changes; it discovers them on startup, after a local change
+triggers a sync, or when **Sync now** is used.
 
 See [`docs/sync-protocol.md`](docs/sync-protocol.md) and
 [`docs/adr/0001-mvp-sync-decisions.md`](docs/adr/0001-mvp-sync-decisions.md).
@@ -72,10 +77,11 @@ then copy `apps/vault-sync/manifest.json` and `apps/vault-sync/main.js` into
 `.obsidian/plugins/vault-sync/` in that test Vault. Enable **Vault Sync** under
 Community plugins. Pair the device, select a remote Vault, then use **Sync now**
 in plugin settings. Once paired and associated with a remote Vault, the plugin
-also syncs automatically when the Vault finishes opening. Sync only runs while
-Obsidian is open; if startup sync fails, it reports the failure and tries again
-the next time the Vault opens. The plugin stores its device token and pending
-note operations with its local plugin data without encryption.
+also syncs automatically when the Vault finishes opening and after local
+Markdown changes when automatic sync is enabled. Sync only runs while Obsidian
+is open; if startup sync fails, it reports the failure and tries again the next
+time the Vault opens. The plugin stores its device token and pending note
+operations with its local plugin data without encryption.
 
 The Vite download page can be previewed locally with:
 
