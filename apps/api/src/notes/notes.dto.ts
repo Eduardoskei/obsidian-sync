@@ -12,7 +12,7 @@ export class PushNoteDto {
   @IsUUID()
   noteId!: string;
 
-  @ApiProperty({ type: String, description: "Operation to apply.", enum: ["create", "update", "rename", "delete"] })
+  @ApiProperty({ type: String, description: "Operation to apply.", enum: ["create", "update", "rename", "delete"], example: "create" })
   @IsIn(["create", "update", "rename", "delete"])
   kind!: "create" | "update" | "rename" | "delete";
 
@@ -51,7 +51,7 @@ export class PullNotesQueryDto {
 }
 
 export class NoteSnapshotDto implements NoteSnapshot {
-  @ApiProperty({ type: String, description: "Stable note ID.", format: "uuid" }) noteId!: string;
+  @ApiProperty({ type: String, description: "Stable note ID.", format: "uuid", example: "8d3be217-2a0e-4c44-a514-f1abfe73a235" }) noteId!: string;
   @ApiProperty({ type: String, description: "Normalized Vault-relative path.", example: "Ideas/Sync.md" }) path!: string;
   @ApiProperty({ type: String, description: "Markdown content; null for a tombstone.", nullable: true, example: "# Ideas\n" }) content!: string | null;
   @ApiProperty({ type: Number, description: "Accepted optimistic version.", example: 4, minimum: 1 }) version!: number;
@@ -60,24 +60,24 @@ export class NoteSnapshotDto implements NoteSnapshot {
 }
 
 export class OperationResultDto {
-  @ApiProperty({ type: String, description: "Durable result of the idempotent operation.", enum: ["applied", "conflict-preserved", "manual-resolution", "already-deleted", "rejected"] }) status!: OperationResult["status"];
-  @ApiPropertyOptional({ description: "Canonical note snapshot when available.", type: NoteSnapshotDto, nullable: true }) note?: NoteSnapshot | null;
-  @ApiPropertyOptional({ type: String, description: "Stable ID assigned to a preserved conflict copy.", format: "uuid" }) conflictNoteId?: string;
+  @ApiProperty({ type: String, description: "Durable result of the idempotent operation.", enum: ["applied", "conflict-preserved", "manual-resolution", "already-deleted", "rejected"], example: "applied" }) status!: OperationResult["status"];
+  @ApiPropertyOptional({ description: "Canonical note snapshot when available.", type: NoteSnapshotDto, nullable: true, example: { noteId: "8d3be217-2a0e-4c44-a514-f1abfe73a235", path: "Ideas/Sync.md", content: "# Ideas\n", version: 4, deleted: false, contentHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" } }) note?: NoteSnapshot | null;
+  @ApiPropertyOptional({ type: String, description: "Stable ID assigned to a preserved conflict copy.", format: "uuid", example: "4b9a118d-5a21-4d78-9e83-f365f30781f4" }) conflictNoteId?: string;
   @ApiPropertyOptional({ type: String, description: "Attempted path that needs manual resolution.", example: "Archive/Sync.md" }) attemptedPath?: string;
-  @ApiPropertyOptional({ type: String, description: "Rejection reason.", enum: ["note-id-already-exists"] }) reason?: "note-id-already-exists";
+  @ApiPropertyOptional({ type: String, description: "Rejection reason.", enum: ["note-id-already-exists"], example: "note-id-already-exists" }) reason?: "note-id-already-exists";
 }
 
 export class ChangeRecordDto implements ChangeRecord {
   @ApiProperty({ type: Number, description: "Monotonic per-Vault committed cursor.", example: 28 }) cursor!: number;
-  @ApiProperty({ type: String, description: "Operation id that emitted the change.", format: "uuid" }) opId!: string;
-  @ApiProperty({ type: String, description: "Stable note ID in this snapshot.", format: "uuid" }) noteId!: string;
-  @ApiProperty({ type: String, description: "Change kind.", enum: ["create", "update", "rename", "delete", "conflict-copy"] }) kind!: ChangeRecord["kind"];
-  @ApiProperty({ description: "Full replay-safe note snapshot.", type: NoteSnapshotDto }) note!: NoteSnapshotDto;
+  @ApiProperty({ type: String, description: "Operation id that emitted the change.", format: "uuid", example: "c1b0f35a-6704-4e62-b4d3-5df6e977141c" }) opId!: string;
+  @ApiProperty({ type: String, description: "Stable note ID in this snapshot.", format: "uuid", example: "8d3be217-2a0e-4c44-a514-f1abfe73a235" }) noteId!: string;
+  @ApiProperty({ type: String, description: "Change kind.", enum: ["create", "update", "rename", "delete", "conflict-copy"], example: "create" }) kind!: ChangeRecord["kind"];
+  @ApiProperty({ description: "Full replay-safe note snapshot.", type: NoteSnapshotDto, example: { noteId: "8d3be217-2a0e-4c44-a514-f1abfe73a235", path: "Ideas/Sync.md", content: "# Ideas\n", version: 1, deleted: false, contentHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" } }) note!: NoteSnapshotDto;
 }
 
 export class PullPageDto implements PullPage {
   @ApiProperty({ type: Number, description: "Highest committed cursor visible at request start.", example: 30 }) upperBound!: number;
   @ApiProperty({ type: Number, description: "Last returned cursor, or upperBound when the page is empty.", example: 28 }) nextCursor!: number;
-  @ApiProperty({ description: "Ordered, replay-safe note snapshots.", type: ChangeRecordDto, isArray: true }) changes!: ChangeRecordDto[];
+  @ApiProperty({ description: "Ordered, replay-safe note snapshots.", type: ChangeRecordDto, isArray: true, example: [] }) changes!: ChangeRecordDto[];
   @ApiProperty({ type: Boolean, description: "Whether another request can return changes through upperBound.", example: true }) hasMore!: boolean;
 }

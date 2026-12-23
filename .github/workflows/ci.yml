@@ -65,8 +65,14 @@ jobs:
       - name: Run API integration tests
         run: pnpm test:integration
 
+      - name: Verify generated OpenAPI routes and security
+        run: pnpm --filter @obsidian-sync/api openapi:check
+
       - name: Build API
         run: pnpm --filter @obsidian-sync/api build
 
       - name: Build Obsidian plugin
         run: pnpm build:plugin
+
+      - name: Build download site
+        run: pnpm build:download-site

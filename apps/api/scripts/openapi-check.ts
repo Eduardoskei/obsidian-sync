@@ -14,20 +14,64 @@ const document = SwaggerModule.createDocument(app, new DocumentBuilder()
   .build());
 
 const expected = [
-  ["/health/live", "get", false],
-  ["/health/ready", "get", false],
-  ["/v1/devices/pair", "post", false],
-  ["/v1/vaults", "get", true],
-  ["/v1/vaults", "post", true],
-  ["/v1/vaults/{vaultId}/notes/push", "post", true],
-  ["/v1/vaults/{vaultId}/notes/pull", "get", true],
+  { path: "/health/live", method: "get", authenticated: false, success: 200, errors: [] },
+  { path: "/health/ready", method: "get", authenticated: false, success: 200, errors: [500] },
+  { path: "/v1/devices/pair", method: "post", authenticated: false, success: 201, errors: [400, 401, 500], body: true },
+  { path: "/v1/vaults", method: "get", authenticated: true, success: 200, errors: [401, 500] },
+  { path: "/v1/vaults", method: "post", authenticated: true, success: 201, errors: [400, 401, 409, 500], body: true },
+  { path: "/v1/vaults/{vaultId}/notes/push", method: "post", authenticated: true, success: 201, errors: [400, 401, 404, 409, 413, 500], body: true, vaultId: true },
+  { path: "/v1/vaults/{vaultId}/notes/pull", method: "get", authenticated: true, success: 200, errors: [400, 401, 404, 500], vaultId: true, afterCursor: true },
 ] as const;
 
-for (const [path, method, authenticated] of expected) {
+const expectedKeys = expected.map(({ path, method }) => `${method.toUpperCase()} ${path}`).sort();
+const implementedKeys = Object.entries(document.paths).flatMap(([path, pathItem]) =>
+  Object.entries(pathItem ?? {})
+    .filter(([method, operation]) => ["get", "post", "put", "patch", "delete", "options", "head"].includes(method) && Boolean(operation))
+    .map(([method]) => `${method.toUpperCase()} ${path}`),
+).sort();
+if (JSON.stringify(implementedKeys) !== JSON.stringify(expectedKeys)) {
+  throw new Error(`OpenAPI route inventory mismatch. Expected ${expectedKeys.join(", ")}; found ${implementedKeys.join(", ")}`);
+}
+
+for (const route of expected) {
+  const { path, method, authenticated } = route;
   const operation = document.paths[path]?.[method];
   if (!operation) throw new Error(`OpenAPI is missing ${method.toUpperCase()} ${path}`);
   const hasDeviceAuth = operation.security?.some((scheme) => "device-token" in scheme) ?? false;
   if (hasDeviceAuth !== authenticated) throw new Error(`Unexpected device-token security on ${method.toUpperCase()} ${path}`);
+  if (!operation.tags?.length) throw new Error(`OpenAPI is missing a tag on ${method.toUpperCase()} ${path}`);
+  if (!operation.summary?.trim()) throw new Error(`OpenAPI is missing a summary on ${method.toUpperCase()} ${path}`);
+
+  const success = operation.responses?.[String(route.success)];
+  const successResponse = success && "$ref" in success ? undefined : success;
+  if (!successResponse?.content?.["application/json"]?.schema && !successResponse?.content?.["*/*"]?.schema) {
+    throw new Error(`OpenAPI is missing the JSON response schema for ${method.toUpperCase()} ${path} (${route.success})`);
+  }
+  for (const status of route.errors) {
+    if (!operation.responses?.[String(status)]) {
+      throw new Error(`OpenAPI is missing expected HTTP ${status} on ${method.toUpperCase()} ${path}`);
+    }
+  }
+  if ("body" in route && route.body) {
+    const requestBody = operation.requestBody && "$ref" in operation.requestBody ? undefined : operation.requestBody;
+    if (!requestBody?.content?.["application/json"]?.schema) {
+      throw new Error(`OpenAPI is missing the JSON request body schema on ${method.toUpperCase()} ${path}`);
+    }
+  }
+  if ("vaultId" in route && route.vaultId && !operation.parameters?.some((parameter) => !("$ref" in parameter) && parameter.in === "path" && parameter.name === "vaultId")) {
+    throw new Error(`OpenAPI is missing the vaultId path parameter on ${method.toUpperCase()} ${path}`);
+  }
+  if ("afterCursor" in route && route.afterCursor && !operation.parameters?.some((parameter) => !("$ref" in parameter) && parameter.in === "query" && parameter.name === "afterCursor")) {
+    throw new Error(`OpenAPI is missing the afterCursor query parameter on ${method.toUpperCase()} ${path}`);
+  }
+}
+
+for (const [schemaName, schema] of Object.entries(document.components?.schemas ?? {})) {
+  const properties = (schema as { properties?: Record<string, { description?: string; example?: unknown }> }).properties ?? {};
+  for (const [propertyName, property] of Object.entries(properties)) {
+    if (!property.description?.trim()) throw new Error(`OpenAPI schema ${schemaName}.${propertyName} is missing a field description`);
+    if (!("example" in property)) throw new Error(`OpenAPI schema ${schemaName}.${propertyName} is missing a field example`);
+  }
 }
 
 if (!document.components?.securitySchemes?.["device-token"]) throw new Error("OpenAPI is missing the device-token security scheme");

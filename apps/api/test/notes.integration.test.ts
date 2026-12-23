@@ -275,4 +275,119 @@ describe("note sync HTTP integration", () => {
     const revokedToken = await request(fixture, `/v1/vaults/${fixture.vaultId}/notes/pull?afterCursor=0`);
     expect(revokedToken.status).toBe(401);
   });
-});
+
+  it("consumes pairing codes once, stores only a token hash, and rejects expired codes", async () => {
+    const fixture = await createFixture();
+    const code = `pair-${randomBytes(24).toString("base64url")}`;
+    await prisma.pairingCode.create({
+      data: { userId: fixture.userId, codeHash: sha256(code), expiresAt: new Date(Date.now() + 60_000) },
+    });
+
+    const [first, concurrentRetry] = await Promise.all([
+      fetch(`${baseUrl}/v1/devices/pair`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ code, deviceName: "Phone" }),
+      }),
+      fetch(`${baseUrl}/v1/devices/pair`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ code, deviceName: "Phone" }),
+      }),
+    ]);
+    const results = await Promise.all([first, concurrentRetry]);
+    expect(results.map(({ status }) => status).sort()).toEqual([201, 401]);
+    const paired = await results.find(({ status }) => status === 201)!.json();
+    expect(paired).toMatchObject({ deviceId: expect.any(String), deviceToken: expect.any(String) });
+    expect(await prisma.device.findUniqueOrThrow({ where: { id: paired.deviceId } })).toMatchObject({ tokenHash: sha256(paired.deviceToken) });
+    expect(paired.deviceToken).not.toBe(sha256(paired.deviceToken));
+
+    const expiredCode = `expired-${randomBytes(24).toString("base64url")}`;
+    await prisma.pairingCode.create({
+      data: { userId: fixture.userId, codeHash: sha256(expiredCode), expiresAt: new Date(Date.now() - 1) },
+    });
+    const expired = await fetch(`${baseUrl}/v1/devices/pair`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: expiredCode, deviceName: "Phone" }),
+    });
+    expect(expired.status).toBe(401);
+
+    const invalidBody = await fetch(`${baseUrl}/v1/devices/pair`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: "short", deviceName: "Phone", extra: true }),
+    });
+    expect(invalidBody.status).toBe(400);
+  });
+
+  it("reports live and database readiness health checks", async () => {
+    const live = await fetch(`${baseUrl}/health/live`);
+    expect(live.status).toBe(200);
+    expect(await live.json()).toEqual({ status: "ok" });
+
+    const ready = await fetch(`${baseUrl}/health/ready`);
+    expect(ready.status).toBe(200);
+    expect(await ready.json()).toEqual({ status: "ok" });
+  });
+
+  it("lists only the authenticated owner's Vaults and validates Vault creation", async () => {
+    const fixture = await createFixture();
+    const other = await createFixture();
+    const list = await request(fixture, "/v1/vaults");
+    expect(list.status).toBe(200);
+    expect(await list.json()).toEqual([{ id: fixture.vaultId, name: expect.any(String), createdAt: expect.any(String), updatedAt: expect.any(String) }]);
+
+    const created = await request(fixture, "/v1/vaults", {
+      method: "POST", body: JSON.stringify({ name: "  Work Notes  " }),
+    });
+    expect(created.status).toBe(201);
+    const createdVault = await created.json();
+    expect(createdVault.name).toBe("Work Notes");
+    expect(createdVault.id).not.toBe(other.vaultId);
+
+    const duplicate = await request(fixture, "/v1/vaults", {
+      method: "POST", body: JSON.stringify({ name: "Work Notes" }),
+    });
+    expect(duplicate.status).toBe(409);
+    const invalid = await request(fixture, "/v1/vaults", {
+      method: "POST", body: JSON.stringify({ name: "   ", extra: true }),
+    });
+    expect(invalid.status).toBe(400);
+  });
+
+  it("validates note operation envelopes, UTF-8 size, and pull cursor bounds", async () => {
+    const fixture = await createFixture();
+    const malformed = await request(fixture, `/v1/vaults/${fixture.vaultId}/notes/push`, {
+      method: "POST",
+      body: JSON.stringify({
+        opId: randomUUID(), noteId: randomUUID(), kind: "create", baseVersion: 1,
+        path: "Invalid.md", content: "body", unknown: true,
+      }),
+    });
+    expect(malformed.status).toBe(400);
+
+    const unsafePaths = ["/absolute.md", "folder\\note.md", ".OBSIdian/config.md", "a/../outside.md"];
+    for (const path of unsafePaths) {
+      const response = await push(fixture, {
+        opId: randomUUID(), noteId: randomUUID(), kind: "create", baseVersion: null, path, content: "body",
+      });
+      expect(response.response.status, path).toBe(400);
+    }
+
+    const tooLarge = await push(fixture, {
+      opId: randomUUID(), noteId: randomUUID(), kind: "create", baseVersion: null,
+      path: "Large.md", content: "😀".repeat(524_289),
+    });
+    expect(tooLarge.response.status).toBe(400);
+
+    const normalized = await push(fixture, {
+      opId: randomUUID(), noteId: randomUUID(), kind: "create", baseVersion: null,
+      path: "Cafe\u0301.md", content: "body",
+    });
+    expect(normalized.body.note.path).toBe("Café.md");
+
+    const ahead = await request(fixture, `/v1/vaults/${fixture.vaultId}/notes/pull?afterCursor=2`);
+    expect(ahead.status).toBe(400);
+    const overLimit = await request(fixture, `/v1/vaults/${fixture.vaultId}/notes/pull?afterCursor=0&limit=251`);
+    expect(overLimit.status).toBe(400);
+    const empty = await request(fixture, `/v1/vaults/${fixture.vaultId}/notes/pull?afterCursor=1`);
+    expect(await empty.json()).toEqual({ upperBound: 1, nextCursor: 1, changes: [], hasMore: false });
+  });
+}, 30_000);
