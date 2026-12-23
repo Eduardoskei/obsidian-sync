@@ -4,3 +4,5 @@ dist/
 coverage/
 apps/api/src/generated/
 apps/vault-sync/main.js
+apps/download-site/public/vault-sync.zip
+apps/download-site/public/version.json
