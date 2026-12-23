@@ -11,12 +11,14 @@ const document = SwaggerModule.createDocument(app, new DocumentBuilder()
   .setTitle("Obsidian Sync API")
   .setVersion("0.1.0")
   .addBearerAuth({ type: "http", scheme: "bearer", bearerFormat: "opaque" }, "device-token")
+  .addBasicAuth({ type: "http", scheme: "basic" }, "pairing-admin")
   .build());
 
 const expected = [
   { path: "/health/live", method: "get", authenticated: false, success: 200, errors: [] },
   { path: "/health/ready", method: "get", authenticated: false, success: 200, errors: [500] },
   { path: "/v1/devices/pair", method: "post", authenticated: false, success: 201, errors: [400, 401, 500], body: true },
+  { path: "/v1/admin/pairing-codes", method: "post", authenticated: false, success: 201, errors: [401, 500], adminAuthenticated: true },
   { path: "/v1/vaults", method: "get", authenticated: true, success: 200, errors: [401, 500] },
   { path: "/v1/vaults", method: "post", authenticated: true, success: 201, errors: [400, 401, 409, 500], body: true },
   { path: "/v1/vaults/{vaultId}/notes/push", method: "post", authenticated: true, success: 201, errors: [400, 401, 404, 409, 413, 500], body: true, vaultId: true },
@@ -39,6 +41,9 @@ for (const route of expected) {
   if (!operation) throw new Error(`OpenAPI is missing ${method.toUpperCase()} ${path}`);
   const hasDeviceAuth = operation.security?.some((scheme) => "device-token" in scheme) ?? false;
   if (hasDeviceAuth !== authenticated) throw new Error(`Unexpected device-token security on ${method.toUpperCase()} ${path}`);
+  if ("adminAuthenticated" in route && route.adminAuthenticated && !operation.security?.some((scheme) => "pairing-admin" in scheme)) {
+    throw new Error(`OpenAPI is missing pairing-admin security on ${method.toUpperCase()} ${path}`);
+  }
   if (!operation.tags?.length) throw new Error(`OpenAPI is missing a tag on ${method.toUpperCase()} ${path}`);
   if (!operation.summary?.trim()) throw new Error(`OpenAPI is missing a summary on ${method.toUpperCase()} ${path}`);
 
@@ -75,5 +80,6 @@ for (const [schemaName, schema] of Object.entries(document.components?.schemas ?
 }
 
 if (!document.components?.securitySchemes?.["device-token"]) throw new Error("OpenAPI is missing the device-token security scheme");
+if (!document.components?.securitySchemes?.["pairing-admin"]) throw new Error("OpenAPI is missing the pairing-admin security scheme");
 console.log(JSON.stringify({ paths: Object.keys(document.paths), securitySchemes: Object.keys(document.components.securitySchemes) }, null, 2));
 await app.close();

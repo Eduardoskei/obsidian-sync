@@ -19,6 +19,8 @@ in the outbox and can be resolved from plugin settings by keeping the server
 version or retrying the local change against the latest server version. On
 first sync, if both Vaults already contain untracked notes, the plugin stops
 without changing files; one side must be empty for automatic bootstrap.
+The public installation page can generate a one-time pairing code for a
+self-hosted server after the administrative account is configured.
 After pairing, the plugin syncs when the Vault opens and, by default, five
 seconds after a local Markdown note is created, modified, renamed, or deleted.
 This automatic behavior can be disabled in plugin settings. The plugin does
@@ -38,10 +40,18 @@ cp .env.example apps/api/.env
 pnpm db:up
 pnpm --filter @obsidian-sync/api prisma:deploy
 pnpm --filter @obsidian-sync/api owner:init
+pnpm --filter @obsidian-sync/api admin:create <username>
 pnpm dev:api
 ```
 
-In a second terminal, create a temporary pairing code:
+The one administrative account is stored with a scrypt password hash. The CLI
+prompts for the password without echo and asks for confirmation; choose at
+least 12 characters. This version has no administrative password recovery.
+The public installation page can use these credentials to request a one-time
+pairing code from this server. The page sends the credentials for that request
+only; it does not save them.
+
+If you prefer the server shell, create a temporary pairing code directly:
 
 ```sh
 pnpm --filter @obsidian-sync/api pairing:create
@@ -56,9 +66,12 @@ pnpm --filter @obsidian-sync/api device:revoke <device-id>
 
 The local PostgreSQL container binds to `127.0.0.1:25432`; API routes are
 `GET /health/live`, `GET /health/ready`, `POST /v1/devices/pair`, authenticated
-`GET/POST /v1/vaults`, `POST /v1/vaults/:vaultId/notes/push`, and
+`POST /v1/admin/pairing-codes` with HTTP Basic, `GET/POST /v1/vaults`,
+`POST /v1/vaults/:vaultId/notes/push`, and
 `GET /v1/vaults/:vaultId/notes/pull`. Swagger UI is at `/docs`; the OpenAPI
-JSON is at `/docs-json`.
+JSON is at `/docs-json`. The API reflects request origins for CORS so the
+public installation page can call the self-hosted server. Pairing-code
+generation still requires the administrative username and password.
 
 Validation commands:
 

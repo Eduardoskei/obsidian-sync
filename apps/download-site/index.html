@@ -124,6 +124,41 @@
           <a class="repeat-download" href="vault-sync.zip" download>Baixar Vault Sync <span aria-hidden="true">↓</span></a>
         </section>
 
+        <section class="pairing-section" id="pareamento" aria-labelledby="pairing-title">
+          <div class="pairing-intro">
+            <div class="eyebrow muted-eyebrow">CONECTE SEU SERVIDOR</div>
+            <h2 id="pairing-title">Gere um código de pareamento.</h2>
+            <p>Informe o endereço do seu servidor e suas credenciais administrativas. O código expira em 10 minutos e deve ser inserido no plugin.</p>
+          </div>
+          <form id="pairing-form" class="pairing-form">
+            <label class="pairing-field">
+              <span>URL do servidor</span>
+              <input id="pairing-server-url" name="serverUrl" type="url" placeholder="https://sync.example.com" autocomplete="url" required />
+            </label>
+            <div class="pairing-credentials">
+              <label class="pairing-field">
+                <span>Usuário administrativo</span>
+                <input id="pairing-username" name="username" type="text" autocomplete="username" required />
+              </label>
+              <label class="pairing-field">
+                <span>Senha administrativa</span>
+                <input id="pairing-password" name="password" type="password" autocomplete="current-password" required />
+              </label>
+            </div>
+            <p class="pairing-privacy">As credenciais são enviadas ao servidor informado apenas para esta solicitação. Esta página não as salva.</p>
+            <button id="pairing-submit" class="pairing-submit" type="submit">Gerar código <span aria-hidden="true">↗</span></button>
+            <div id="pairing-result" class="pairing-result" hidden aria-live="polite">
+              <div>
+                <span class="pairing-result-label">Código de pareamento</span>
+                <code id="pairing-code"></code>
+                <span id="pairing-expiry" class="pairing-expiry"></span>
+              </div>
+              <button id="pairing-copy" class="pairing-copy" type="button">Copiar código</button>
+            </div>
+            <p id="pairing-status" class="pairing-status" role="status" aria-live="polite"></p>
+          </form>
+        </section>
+
         <section class="download-callout" aria-label="Download do Vault Sync">
           <div class="callout-icon" aria-hidden="true">✳</div>
           <div><strong>Seu Vault vai com você.</strong><span>Baixe uma vez e instale onde quiser.</span></div>
