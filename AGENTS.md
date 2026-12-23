@@ -4,9 +4,10 @@
 
 - Before editing files, check the current branch with `git branch --show-current`.
 - Start every feature, fix, or documentation change on a new short-lived branch
-  based on the latest `development` branch. Do not make changes or commits
+  based on the local `development` branch. Do not make changes or commits
   directly on `development`.
-- Commit the change on its branch and target `development` with a pull request.
+- Keep all Git work local. Commit changes on their short-lived branch, but never
+  push a branch to a remote or open a pull request.
 
 ## HTTP API documentation
 
