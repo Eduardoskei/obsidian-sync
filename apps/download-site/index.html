@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#17151d" />
+    <meta
+      name="description"
+      content="Baixe o plugin Vault Sync para sincronizar seu Vault do Obsidian com seu servidor."
+    />
+    <title>Vault Sync — download do plugin</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script type="module" src="/src/main.js"></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <a class="brand" href="#inicio" aria-label="Vault Sync, início">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 36 36" fill="none">
+              <path d="M18 3.4 32.1 11v14L18 32.6 3.9 25V11L18 3.4Z" stroke="currentColor" stroke-width="1.8" />
+              <path d="m11.2 14.1 6.8 11.8 6.8-11.8M14.2 9.2l3.8 6.6 3.8-6.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
+          <span class="brand-name">vault<span>sync</span></span>
+        </a>
+        <a class="top-link" href="#instalacao">Como instalar <span aria-hidden="true">↗</span></a>
+      </header>
+
+      <main id="inicio">
+        <section class="hero" aria-labelledby="hero-title">
+          <div class="hero-copy">
+            <div class="eyebrow"><span class="status-dot"></span> PLUGIN PARA OBSIDIAN</div>
+            <h1 id="hero-title">Suas ideias,<br /><span>sempre em sincronia.</span></h1>
+            <p class="hero-description">
+              Leve suas notas para todos os seus dispositivos com o Vault Sync e o seu próprio servidor.
+            </p>
+            <div class="download-row">
+              <a class="download-button" id="download-button" href="vault-sync.zip" download>
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M12 3v11m0 0 4-4m-4 4-4-4M5 16v3h14v-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Baixar plugin <small>ZIP para desktop e celular</small></span>
+                <span class="button-arrow" aria-hidden="true">↓</span>
+              </a>
+              <div class="download-meta">
+                <span class="version-label" id="version-label">Versão mais recente</span>
+                <span class="file-label">vault-sync.zip <i>·</i> arquivo ZIP</span>
+              </div>
+            </div>
+            <div class="trust-note">
+              <svg viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                <path d="M9 2.2 14.7 4v4.5c0 3.4-2.4 5.7-5.7 7.3-3.3-1.6-5.7-3.9-5.7-7.3V4L9 2.2Z" stroke="currentColor" stroke-width="1.3" />
+                <path d="m6.6 8.7 1.6 1.6 3.3-3.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              Feito para Obsidian Desktop e Android
+            </div>
+          </div>
+
+          <div class="hero-art" aria-hidden="true">
+            <div class="orbit orbit-one"></div>
+            <div class="orbit orbit-two"></div>
+            <div class="glow"></div>
+            <div class="sync-card card-back">
+              <span class="card-kicker">YOUR VAULT</span>
+              <span class="fake-line line-long"></span>
+              <span class="fake-line line-mid"></span>
+              <span class="fake-line line-short"></span>
+              <span class="fake-tag"># ideias</span>
+            </div>
+            <div class="sync-card card-front">
+              <div class="card-topline"><span class="mini-mark">✳</span><span>vault-sync.md</span><span class="more">•••</span></div>
+              <div class="note-title"><span class="title-mark">✳</span> Obsidian Sync</div>
+              <div class="note-rule"></div>
+              <span class="fake-line line-long"></span>
+              <span class="fake-line line-mid"></span>
+              <div class="sync-pill"><span class="status-dot"></span> sincronizado</div>
+            </div>
+            <div class="sync-symbol">
+              <svg viewBox="0 0 48 48" fill="none">
+                <path d="M24 4.8 43.2 15v18L24 43.2 4.8 33V15L24 4.8Z" stroke="currentColor" stroke-width="1.7" />
+                <path d="m14.8 19.2 9.2 16 9.2-16M18.8 12.5l5.2 9 5.2-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </div>
+            <div class="device-chip chip-desktop"><span class="device-icon">⌘</span> desktop</div>
+            <div class="device-chip chip-mobile"><span class="device-icon">▯</span> celular</div>
+          </div>
+        </section>
+
+        <section class="install-section" id="instalacao" aria-labelledby="install-title">
+          <div class="section-heading">
+            <div>
+              <div class="eyebrow muted-eyebrow">PRONTO EM POUCOS PASSOS</div>
+              <h2 id="install-title">Instalação simples.</h2>
+            </div>
+            <p>O mesmo pacote funciona no computador e no celular.</p>
+          </div>
+          <div class="steps">
+            <article class="step-card">
+              <span class="step-number">01</span>
+              <div class="step-icon download-icon" aria-hidden="true">↓</div>
+              <h3>Baixe o ZIP</h3>
+              <p>Salve o arquivo no dispositivo onde está o Obsidian.</p>
+            </article>
+            <article class="step-card">
+              <span class="step-number">02</span>
+              <div class="step-icon folder-icon" aria-hidden="true">▱</div>
+              <h3>Extraia os arquivos</h3>
+              <p>O ZIP contém <code>main.js</code> e <code>manifest.json</code>.</p>
+            </article>
+            <article class="step-card">
+              <span class="step-number">03</span>
+              <div class="step-icon sparkle-icon" aria-hidden="true">✳</div>
+              <h3>Adicione ao Obsidian</h3>
+              <p>Coloque os dois arquivos na pasta <code>.obsidian/plugins/vault-sync</code> e ative o plugin.</p>
+            </article>
+          </div>
+          <a class="repeat-download" href="vault-sync.zip" download>Baixar Vault Sync <span aria-hidden="true">↓</span></a>
+        </section>
+
+        <section class="download-callout" aria-label="Download do Vault Sync">
+          <div class="callout-icon" aria-hidden="true">✳</div>
+          <div><strong>Seu Vault vai com você.</strong><span>Baixe uma vez e instale onde quiser.</span></div>
+          <a href="vault-sync.zip" download>Baixar ZIP <span aria-hidden="true">↗</span></a>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <a class="brand footer-brand" href="#inicio"><span class="footer-mark">✳</span><span class="brand-name">vault<span>sync</span></span></a>
+        <span>Feito para manter suas notas por perto.</span>
+        <a class="footer-link" href="https://github.com/Eduardoskei/obsidian-sync" target="_blank" rel="noreferrer">Código no GitHub <span aria-hidden="true">↗</span></a>
+      </footer>
+    </div>
+  </body>
+</html>

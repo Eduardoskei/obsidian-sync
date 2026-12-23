@@ -74,6 +74,18 @@ Community plugins. Pair the device, select a remote Vault, then use **Sync now**
 in plugin settings. The plugin stores its device token and pending note
 operations with its local plugin data without encryption.
 
+The Vite download page can be previewed locally with:
+
+```sh
+pnpm dev:download-site
+```
+
+Vercel runs `pnpm package:download-site` to compile the plugin, create
+`vault-sync.zip`, and build the static site into `apps/download-site/dist`.
+Connect the Git repository to Vercel with the repository root as the project
+root; `vercel.json` contains the build and output settings. Each deployment
+publishes the ZIP generated from that revision of the plugin.
+
 For testing against a development API over a private LAN IP, build with
 `pnpm --filter @obsidian-sync/obsidian-plugin build:dev`. This development
 build permits HTTP only for private IP addresses. The regular plugin build

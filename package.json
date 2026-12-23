@@ -7,6 +7,10 @@
     "test:integration": "pnpm --filter @obsidian-sync/api test:integration",
     "typecheck": "pnpm --filter @obsidian-sync/contracts typecheck && pnpm --filter @obsidian-sync/sync-core typecheck && pnpm --filter @obsidian-sync/api typecheck && pnpm --filter @obsidian-sync/obsidian-plugin typecheck",
     "build:plugin": "pnpm --filter @obsidian-sync/obsidian-plugin build",
+    "dev:download-site": "pnpm build:plugin && node scripts/package-plugin.mjs && pnpm --filter @obsidian-sync/download-site dev",
+    "build:download-site": "pnpm --filter @obsidian-sync/download-site build",
+    "preview:download-site": "pnpm --filter @obsidian-sync/download-site preview",
+    "package:download-site": "pnpm build:plugin && node scripts/package-plugin.mjs && pnpm build:download-site",
     "dev:api": "pnpm --filter @obsidian-sync/api start:dev",
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down"

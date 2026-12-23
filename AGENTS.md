@@ -1,5 +1,13 @@
 # Development rules
 
+## Git workflow
+
+- Before editing files, check the current branch with `git branch --show-current`.
+- Start every feature, fix, or documentation change on a new short-lived branch
+  based on the latest `development` branch. Do not make changes or commits
+  directly on `development`.
+- Commit the change on its branch and target `development` with a pull request.
+
 ## HTTP API documentation
 
 - Every HTTP route must be documented in the generated OpenAPI document served
