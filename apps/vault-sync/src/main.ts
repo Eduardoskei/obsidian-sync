@@ -39,6 +39,10 @@ export default class VaultSyncPlugin extends Plugin {
         new Notice(`Could not queue the note rename: ${errorMessage(error)}`);
       });
     }));
+    this.app.workspace.onLayoutReady(() => {
+      if (!this.settings.deviceToken || !this.settings.vaultId) return;
+      void this.syncNow();
+    });
     this.settingTab = new VaultSyncSettingTab(this.app, this);
     this.addSettingTab(this.settingTab);
   }

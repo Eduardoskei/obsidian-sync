@@ -71,8 +71,11 @@ For plugin development, use a separate Obsidian test Vault. Build the plugin,
 then copy `apps/vault-sync/manifest.json` and `apps/vault-sync/main.js` into
 `.obsidian/plugins/vault-sync/` in that test Vault. Enable **Vault Sync** under
 Community plugins. Pair the device, select a remote Vault, then use **Sync now**
-in plugin settings. The plugin stores its device token and pending note
-operations with its local plugin data without encryption.
+in plugin settings. Once paired and associated with a remote Vault, the plugin
+also syncs automatically when the Vault finishes opening. Sync only runs while
+Obsidian is open; if startup sync fails, it reports the failure and tries again
+the next time the Vault opens. The plugin stores its device token and pending
+note operations with its local plugin data without encryption.
 
 The Vite download page can be previewed locally with:
 
