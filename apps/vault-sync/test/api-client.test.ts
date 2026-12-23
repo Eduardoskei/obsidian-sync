@@ -48,6 +48,45 @@ describe("SyncApiClient", () => {
       content: "Smoke test",
     });
   });
+
+  it("uses the public pairing, Vault listing, and paged pull endpoints", async () => {
+    const client = new SyncApiClient("https://sync.example.com/");
+
+    requestUrlMock.mockResolvedValueOnce({ status: 201, json: { deviceId: "device-1", deviceToken: "token-1" } });
+    await client.pair("pairing-code", "Laptop");
+    expect(requestUrlMock.mock.calls[0]?.[0]).toMatchObject({
+      method: "POST",
+      url: "https://sync.example.com/v1/devices/pair",
+      body: JSON.stringify({ code: "pairing-code", deviceName: "Laptop" }),
+    });
+    expect(requestUrlMock.mock.calls[0]?.[0].headers).not.toHaveProperty("Authorization");
+
+    requestUrlMock.mockResolvedValueOnce({ status: 200, json: [{ id: "vault-1", name: "Personal" }] });
+    await client.listVaults("token-1");
+    expect(requestUrlMock.mock.calls[1]?.[0]).toMatchObject({
+      method: "GET",
+      url: "https://sync.example.com/v1/vaults",
+      headers: { Authorization: "Bearer token-1" },
+    });
+
+    requestUrlMock.mockResolvedValueOnce({ status: 200, json: { upperBound: 9, nextCursor: 4, changes: [], hasMore: true } });
+    await client.pullNotes("vault/id", "token-1", 3, 17);
+    expect(requestUrlMock.mock.calls[2]?.[0]).toMatchObject({
+      method: "GET",
+      url: "https://sync.example.com/v1/vaults/vault%2Fid/notes/pull?afterCursor=3&limit=17",
+      headers: { Authorization: "Bearer token-1" },
+    });
+  });
+
+  it("surfaces an API error message and falls back to the HTTP status", async () => {
+    requestUrlMock.mockResolvedValueOnce({ status: 401, json: { message: "Device revoked" } });
+    await expect(new SyncApiClient("https://sync.example.com").listVaults("bad-token"))
+      .rejects.toThrow("Device revoked");
+
+    requestUrlMock.mockResolvedValueOnce({ status: 502, json: {} });
+    await expect(new SyncApiClient("https://sync.example.com").listVaults("token"))
+      .rejects.toThrow("HTTP 502");
+  });
 });
 
 describe("normalizeServerUrl", () => {
@@ -66,5 +105,12 @@ describe("normalizeServerUrl", () => {
   it("still rejects public and hostname HTTP endpoints in development mode", () => {
     expect(() => normalizeServerUrl("http://8.8.8.8:3000", true)).toThrow("Use HTTPS for remote servers");
     expect(() => normalizeServerUrl("http://sync.example.com", true)).toThrow("Use HTTPS for remote servers");
+  });
+
+  it("rejects unsupported schemes, credentials, query strings, and fragments", () => {
+    expect(() => normalizeServerUrl("ftp://sync.example.com")).toThrow("HTTP or HTTPS");
+    expect(() => normalizeServerUrl("https://user:pass@sync.example.com")).toThrow("cannot include credentials");
+    expect(() => normalizeServerUrl("https://sync.example.com?tenant=one")).toThrow("cannot include credentials");
+    expect(() => normalizeServerUrl("https://sync.example.com/#docs")).toThrow("cannot include credentials");
   });
 });

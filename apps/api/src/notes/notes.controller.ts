@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Inject, Param, ParseUUIDPipe, Post, Query, Req, UseGuards, ValidationPipe } from "@nestjs/common";
-import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiConflictResponse, ApiCreatedResponse, ApiInternalServerErrorResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiParam, ApiResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
+import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiConflictResponse, ApiCreatedResponse, ApiInternalServerErrorResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
 import { DeviceAuthGuard, type AuthenticatedRequest } from "../devices/device-auth.guard.js";
 import { NotesService } from "./notes.service.js";
 import { NoteSnapshotDto, OperationResultDto, PullNotesQueryDto, PullPageDto, PushNoteDto } from "./notes.dto.js";
@@ -29,6 +29,7 @@ export class NotesController {
   @Get("pull")
   @ApiOperation({ summary: "Pull a bounded page of committed note changes", description: "Returns changes after the supplied cursor through the highest committed cursor visible when the request begins." })
   @ApiParam({ name: "vaultId", description: "Target Vault ID.", format: "uuid" })
+  @ApiQuery({ type: PullNotesQueryDto })
   @ApiOkResponse({ description: "Ordered replay-safe changes and cursor checkpoint metadata.", type: PullPageDto })
   @ApiBadRequestResponse({ description: "The Vault ID or cursor is invalid, or afterCursor is ahead of the current Vault cursor." })
   @ApiUnauthorizedResponse({ description: "The device token is missing, invalid, or revoked." })

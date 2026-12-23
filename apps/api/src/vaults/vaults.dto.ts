@@ -11,15 +11,15 @@ export class CreateVaultDto {
 }
 
 export class VaultResponseDto {
-  @ApiProperty({ type: String, description: "Stable Vault ID.", format: "uuid" })
+  @ApiProperty({ type: String, description: "Stable Vault ID.", format: "uuid", example: "f71a218c-7777-4b8f-aaf0-51de7fd1f37e" })
   id!: string;
 
   @ApiProperty({ type: String, description: "Vault display name.", example: "Personal Notes" })
   name!: string;
 
-  @ApiProperty({ type: String, description: "Creation time in UTC.", format: "date-time" })
+  @ApiProperty({ type: String, description: "Creation time in UTC.", format: "date-time", example: "2026-12-22T12:00:00.000Z" })
   createdAt!: Date;
 
-  @ApiProperty({ type: String, description: "Last metadata update time in UTC.", format: "date-time" })
+  @ApiProperty({ type: String, description: "Last metadata update time in UTC.", format: "date-time", example: "2026-12-22T12:00:00.000Z" })
   updatedAt!: Date;
 }
