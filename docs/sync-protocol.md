@@ -74,9 +74,14 @@ copies are ordinary file snapshots with their own stable IDs.
 Persist an operation to the local outbox before sending it. Keep it until the
 server returns a durable idempotent result. On startup, scan visible files,
 reconcile them against local file-ID/path/hash state, then pull from the
-persisted cursor. Ignore `.obsidian` and `.trash`. The plugin must suppress its own remote
-writes from becoming new local operations, while still reconciling after a
-crash between file application and cursor persistence.
+persisted cursor. Ignore `.obsidian` and `.trash`. If both sides have untracked
+files on the first sync, show a preview and ask the user to merge or cancel.
+The merge associates exact path-and-hash matches with remote IDs, uploads
+local-only files, downloads remote-only files, and preserves differing content
+at a colliding path as a local conflict copy. The remote version remains at the
+original path. Cancel performs no writes. The plugin must suppress its own
+remote writes from becoming new local operations, while still reconciling after
+a crash between file application and cursor persistence.
 
 The Obsidian plugin starts a sync when the Vault opens and, by default, five
 seconds after a local file is created, modified, renamed, or deleted.

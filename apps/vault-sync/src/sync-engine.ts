@@ -18,6 +18,22 @@ interface PulledChanges {
   nextCursor: number;
 }
 
+export interface InitialMergeSummary {
+  localFiles: number;
+  remoteFiles: number;
+  identicalFiles: number;
+  localOnlyFiles: number;
+  remoteOnlyFiles: number;
+  pathConflicts: number;
+}
+
+export class InitialMergeRequiredError extends Error {
+  constructor(readonly summary: InitialMergeSummary) {
+    super("Both this local Vault and the remote Vault already contain notes. Choose whether to merge them or cancel.");
+    this.name = "InitialMergeRequiredError";
+  }
+}
+
 export class SyncEngine {
   private running = false;
 
@@ -29,6 +45,7 @@ export class SyncEngine {
     private readonly vaultId: string,
     private readonly onStatus: (message: string) => void,
     private readonly renameRemoteFile: (file: TFile, newPath: string) => Promise<void>,
+    private readonly allowInitialMerge = false,
   ) {}
 
   async sync(): Promise<void> {
@@ -55,7 +72,16 @@ export class SyncEngine {
     if (firstSync) {
       const remoteNotes = latestSnapshots(initialPull.changes).filter((note) => !note.deleted);
       if (localNotes.length > 0 && remoteNotes.length > 0) {
-        throw new Error("Both this local Vault and the remote Vault already contain notes. No files were changed; choose which side to use before syncing.");
+        const summary = summarizeInitialMerge(localNotes, remoteNotes);
+        if (!this.allowInitialMerge) throw new InitialMergeRequiredError(summary);
+        const remoteByPath = new Map(remoteNotes.map((note) => [note.path, note]));
+        for (const local of localNotes) {
+          const remote = remoteByPath.get(local.path);
+          if (remote && remote.contentHash === local.contentHash && Boolean(remote.isBinary) === local.isBinary) {
+            await this.stateStore.observeRemoteNote(this.vaultId, toLocalState(remote));
+          }
+        }
+        state = this.stateStore.get(this.vaultId);
       }
     }
 
@@ -551,6 +577,26 @@ function latestSnapshots(changes: ChangeRecord[]): NoteSnapshot[] {
   const latest = new Map<string, NoteSnapshot>();
   for (const change of changes) latest.set(change.note.noteId, change.note);
   return [...latest.values()];
+}
+
+function summarizeInitialMerge(localNotes: LocalNote[], remoteNotes: NoteSnapshot[]): InitialMergeSummary {
+  const remoteByPath = new Map(remoteNotes.map((note) => [note.path, note]));
+  let identicalFiles = 0;
+  let pathConflicts = 0;
+  for (const local of localNotes) {
+    const remote = remoteByPath.get(local.path);
+    if (!remote) continue;
+    if (remote.contentHash === local.contentHash && Boolean(remote.isBinary) === local.isBinary) identicalFiles++;
+    else pathConflicts++;
+  }
+  return {
+    localFiles: localNotes.length,
+    remoteFiles: remoteNotes.length,
+    identicalFiles,
+    localOnlyFiles: localNotes.length - identicalFiles - pathConflicts,
+    remoteOnlyFiles: remoteNotes.length - identicalFiles - pathConflicts,
+    pathConflicts,
+  };
 }
 
 function toLocalState(note: NoteSnapshot): LocalNoteState {

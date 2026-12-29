@@ -233,7 +233,11 @@ describe("note sync HTTP integration", () => {
     });
 
     expect(original.body.status).toBe("applied");
-    expect(conflicting.body).toMatchObject({ status: "conflict-preserved", conflictNoteId: expect.any(String) });
+    expect(conflicting.body).toMatchObject({
+      status: "conflict-preserved",
+      note: { noteId: originalId, path: "Same.md", content: "canonical" },
+      conflictNoteId: expect.any(String),
+    });
     expect(conflicting.body.conflictNoteId).not.toBe(conflictingId);
     expect(await prisma.note.findUniqueOrThrow({ where: { id: originalId } })).toMatchObject({ content: "canonical", path: "Same.md" });
     expect(await prisma.note.findUniqueOrThrow({ where: { id: conflicting.body.conflictNoteId } })).toMatchObject({ content: "preserve me" });

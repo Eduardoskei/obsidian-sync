@@ -136,7 +136,7 @@ export class NotesService {
           : binaryBytes === null
             ? { ...decision.note, content: null, isBinary: true, byteSize: decision.note.deleted ? null : currentRow?.byteSize ?? null }
             : { ...decision.note, content: null, contentHash: hashBytes(binaryBytes), isBinary: true, byteSize: binaryBytes.byteLength };
-        const collision = await tx.note.findFirst({ where: { vaultId, path: note.path, deletedAt: null, id: { not: note.noteId } }, select: { id: true } });
+        const collision = await tx.note.findFirst({ where: { vaultId, path: note.path, deletedAt: null, id: { not: note.noteId } }, select: { id: true, path: true, content: true, version: true, contentHash: true, isBinary: true, byteSize: true, deletedAt: true } });
         if (collision && input.kind === "create") {
           const conflictNoteId = randomUUID();
           const deviceName = (await tx.device.findUnique({ where: { id: device.id }, select: { name: true } }))?.name ?? "device";
@@ -146,7 +146,7 @@ export class NotesService {
           const copy: NoteSnapshot = { ...note, noteId: conflictNoteId, path: candidate };
           await tx.note.create({ data: { id: copy.noteId, vaultId, path: copy.path, content: copy.content, binaryContent: binaryBytes === null ? null : Buffer.from(binaryBytes), isBinary: copy.isBinary, byteSize: copy.byteSize, version: 1, contentHash: copy.contentHash } });
           await writeChange(copy, "conflict-copy", input.opId);
-          result = { status: "conflict-preserved", note: current, conflictNoteId };
+          result = { status: "conflict-preserved", note: collision ? snapshot(collision) : current, conflictNoteId };
         } else if (collision) {
           result = { status: "manual-resolution", note: current, ...(input.kind === "rename" ? { attemptedPath: note.path } : {}) };
         } else {

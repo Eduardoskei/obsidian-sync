@@ -4,6 +4,8 @@ import { DEFAULT_SETTINGS, type PluginSettings, type RemoteVault } from "./setti
 import { VaultSyncSettingTab } from "./settings-tab.js";
 import { SyncStateStore } from "./sync-state-store.js";
 import { SyncEngine } from "./sync-engine.js";
+import { InitialMergeRequiredError } from "./sync-engine.js";
+import { InitialMergeModal, type InitialMergeChoice } from "./initial-merge-modal.js";
 import type { LocalNoteState, PendingManualResolution } from "./sync-state.js";
 import type { SyncOperation } from "@obsidian-sync/contracts";
 
@@ -149,7 +151,18 @@ export default class VaultSyncPlugin extends Plugin {
     this.syncStatus = "Syncing…";
     this.settingTab?.update();
     try {
-      await this.createSyncEngine().sync();
+      try {
+        await this.createSyncEngine().sync();
+      } catch (error) {
+        if (!(error instanceof InitialMergeRequiredError)) throw error;
+        const choice = await this.askInitialMerge(error);
+        if (choice === "cancel") {
+          this.syncStatus = "Merge canceled. Both Vaults were left unchanged.";
+          new Notice(this.syncStatus);
+          return;
+        }
+        await this.createSyncEngine(true).sync();
+      }
     } catch (error) {
       this.syncStatus = `Sync failed: ${errorMessage(error)}`;
       new Notice(this.syncStatus);
@@ -272,7 +285,7 @@ export default class VaultSyncPlugin extends Plugin {
     }
   }
 
-  private createSyncEngine(): SyncEngine {
+  private createSyncEngine(allowInitialMerge = false): SyncEngine {
     if (!this.settings.vaultId) throw new Error("Select a remote Vault before syncing.");
     const client = new SyncApiClient(normalizeServerUrl(this.settings.serverUrl));
     return new SyncEngine(
@@ -283,7 +296,12 @@ export default class VaultSyncPlugin extends Plugin {
       this.settings.vaultId,
       (message) => { this.syncStatus = message; new Notice(message); },
       (file, newPath) => this.renameRemoteFile(file, newPath),
+      allowInitialMerge,
     );
+  }
+
+  private askInitialMerge(error: InitialMergeRequiredError): Promise<InitialMergeChoice> {
+    return new Promise((resolve) => new InitialMergeModal(this.app, error.summary, resolve).open());
   }
 }
 

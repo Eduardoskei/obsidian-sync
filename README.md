@@ -19,8 +19,11 @@ identified safely, sync stops instead of guessing. Remote deletions go to the
 device's trash. Server conflicts that require manual resolution remain pending
 in the outbox and can be resolved from plugin settings by keeping the server
 version or retrying the local change against the latest server version. On
-first sync, if both Vaults already contain untracked notes, the plugin stops
-without changing files; one side must be empty for automatic bootstrap.
+first sync, if both Vaults already contain files, the plugin shows a merge
+preview with file counts and path collisions. **Merge Vaults** imports both
+sides, links files that have the same path and content, and preserves differing
+path collisions as conflict copies while keeping the remote file at its path.
+**Cancel** leaves both Vaults unchanged.
 The public installation page can generate a one-time pairing code for a
 self-hosted server after the administrative account is configured.
 After pairing, the plugin syncs when the Vault opens and, by default, five
@@ -29,10 +32,11 @@ This automatic behavior can be disabled in plugin settings. The plugin does
 not poll for remote changes; it discovers them on startup, after a local change
 triggers a sync, or when **Sync now** is used.
 
-See [`docs/sync-protocol.md`](docs/sync-protocol.md) and
+See [`docs/sync-protocol.md`](docs/sync-protocol.md),
 [`docs/adr/0001-mvp-sync-decisions.md`](docs/adr/0001-mvp-sync-decisions.md),
-[`docs/adr/0002-api-foundation.md`](docs/adr/0002-api-foundation.md), and
-[`docs/adr/0003-binary-vault-files.md`](docs/adr/0003-binary-vault-files.md).
+[`docs/adr/0002-api-foundation.md`](docs/adr/0002-api-foundation.md),
+[`docs/adr/0003-binary-vault-files.md`](docs/adr/0003-binary-vault-files.md), and
+[`docs/adr/0004-initial-vault-merge.md`](docs/adr/0004-initial-vault-merge.md).
 
 ## Development
 
