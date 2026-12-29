@@ -24,6 +24,8 @@ function noteSnapshot(overrides: Partial<NoteSnapshot> = {}): NoteSnapshot {
     version: 1,
     deleted: false,
     contentHash: null,
+    isBinary: false,
+    byteSize: null,
     ...overrides,
   };
 }
@@ -41,7 +43,9 @@ function makeHarness(initialFiles: Record<string, string> = {}) {
   const app = {
     vault: {
       getMarkdownFiles: () => [...files.values()].filter((file) => file.extension.toLowerCase() === "md"),
+      getFiles: () => [...files.values()],
       cachedRead: async (file: TFile) => contents.get(file.path) ?? "",
+      readBinary: async (file: TFile) => new TextEncoder().encode(contents.get(file.path) ?? "").buffer,
       getAbstractFileByPath: (path: string) => files.get(path) ?? folders.get(path) ?? null,
       create: async (path: string, content: string) => {
         const file = new TFile(path);
@@ -49,7 +53,14 @@ function makeHarness(initialFiles: Record<string, string> = {}) {
         contents.set(path, content);
         return file;
       },
+      createBinary: async (path: string, data: ArrayBuffer) => {
+        const file = new TFile(path);
+        files.set(path, file);
+        contents.set(path, new TextDecoder().decode(data));
+        return file;
+      },
       modify: async (file: TFile, content: string) => { contents.set(file.path, content); },
+      modifyBinary: async (file: TFile, data: ArrayBuffer) => { contents.set(file.path, new TextDecoder().decode(data)); },
       createFolder: async (path: string) => { folders.set(path, new TFolder(path)); },
       trash: async (file: TFile) => { files.delete(file.path); contents.delete(file.path); },
     },

@@ -28,6 +28,8 @@ export function decideOperation(
         version: 1,
         deleted: false,
         contentHash: null,
+        isBinary: false,
+        byteSize: null,
       },
     };
   }
@@ -52,6 +54,8 @@ export function decideOperation(
         content: operation.content,
         version: current.version + 1,
         contentHash: null,
+        isBinary: false,
+        byteSize: null,
       },
     };
   }
@@ -91,6 +95,8 @@ export function decideOperation(
       version: current.version + 1,
       deleted: true,
       contentHash: null,
+      isBinary: false,
+      byteSize: null,
     },
   };
 }

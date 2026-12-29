@@ -41,6 +41,16 @@ export type NoteOperation =
   | RenameNoteOperation
   | DeleteNoteOperation;
 
+/** Binary Vault-file operation. Base64 is used only in the durable local outbox;
+ * the API client sends the decoded bytes as application/octet-stream. */
+export type BinaryFileOperation =
+  | (Omit<CreateNoteOperation, "content"> & { isBinary: true; contentBase64: string })
+  | (Omit<UpdateNoteOperation, "content"> & { isBinary: true; contentBase64: string })
+  | (Omit<RenameNoteOperation, "path"> & { isBinary: true; path: string })
+  | (Omit<DeleteNoteOperation, never> & { isBinary: true });
+
+export type SyncOperation = NoteOperation | BinaryFileOperation;
+
 export interface NoteSnapshot {
   noteId: NoteId;
   path: string;
@@ -48,6 +58,10 @@ export interface NoteSnapshot {
   version: NoteVersion;
   deleted: boolean;
   contentHash: string | null;
+  /** True when bytes are retrieved through the binary content endpoint. */
+  isBinary: boolean;
+  /** Exact byte count for binary files; null for Markdown or tombstones. */
+  byteSize: number | null;
 }
 
 export type OperationResult =

@@ -23,6 +23,8 @@ const expected = [
   { path: "/v1/vaults", method: "post", authenticated: true, success: 201, errors: [400, 401, 409, 500], body: true },
   { path: "/v1/vaults/{vaultId}/notes/push", method: "post", authenticated: true, success: 201, errors: [400, 401, 404, 409, 413, 500], body: true, vaultId: true },
   { path: "/v1/vaults/{vaultId}/notes/pull", method: "get", authenticated: true, success: 200, errors: [400, 401, 404, 500], vaultId: true, afterCursor: true },
+  { path: "/v1/vaults/{vaultId}/notes/files/push", method: "post", authenticated: true, success: 201, errors: [400, 401, 404, 409, 413, 500], body: true, bodyContentType: "application/octet-stream", vaultId: true },
+  { path: "/v1/vaults/{vaultId}/notes/files/{noteId}/content", method: "get", authenticated: true, success: 200, errors: [400, 401, 404, 409, 500], responseContentType: "application/octet-stream", vaultId: true, noteId: true, version: true },
 ] as const;
 
 const expectedKeys = expected.map(({ path, method }) => `${method.toUpperCase()} ${path}`).sort();
@@ -49,7 +51,8 @@ for (const route of expected) {
 
   const success = operation.responses?.[String(route.success)];
   const successResponse = success && "$ref" in success ? undefined : success;
-  if (!successResponse?.content?.["application/json"]?.schema && !successResponse?.content?.["*/*"]?.schema) {
+  const responseContentType = "responseContentType" in route ? route.responseContentType : "application/json";
+  if (!successResponse?.content?.[responseContentType]?.schema && !successResponse?.content?.["*/*"]?.schema) {
     throw new Error(`OpenAPI is missing the JSON response schema for ${method.toUpperCase()} ${path} (${route.success})`);
   }
   for (const status of route.errors) {
@@ -59,7 +62,8 @@ for (const route of expected) {
   }
   if ("body" in route && route.body) {
     const requestBody = operation.requestBody && "$ref" in operation.requestBody ? undefined : operation.requestBody;
-    if (!requestBody?.content?.["application/json"]?.schema) {
+    const bodyContentType = "bodyContentType" in route ? route.bodyContentType : "application/json";
+    if (!requestBody?.content?.[bodyContentType]?.schema) {
       throw new Error(`OpenAPI is missing the JSON request body schema on ${method.toUpperCase()} ${path}`);
     }
   }
@@ -68,6 +72,12 @@ for (const route of expected) {
   }
   if ("afterCursor" in route && route.afterCursor && !operation.parameters?.some((parameter) => !("$ref" in parameter) && parameter.in === "query" && parameter.name === "afterCursor")) {
     throw new Error(`OpenAPI is missing the afterCursor query parameter on ${method.toUpperCase()} ${path}`);
+  }
+  if ("noteId" in route && route.noteId && !operation.parameters?.some((parameter) => !("$ref" in parameter) && parameter.in === "path" && parameter.name === "noteId")) {
+    throw new Error(`OpenAPI is missing the noteId path parameter on ${method.toUpperCase()} ${path}`);
+  }
+  if ("version" in route && route.version && !operation.parameters?.some((parameter) => !("$ref" in parameter) && parameter.in === "query" && parameter.name === "version")) {
+    throw new Error(`OpenAPI is missing the version query parameter on ${method.toUpperCase()} ${path}`);
   }
 }
 

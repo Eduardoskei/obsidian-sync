@@ -1,4 +1,4 @@
-import type { ChangeRecord, NoteOperation, NoteSnapshot } from "@obsidian-sync/contracts";
+import type { ChangeRecord, NoteSnapshot, SyncOperation } from "@obsidian-sync/contracts";
 import { TFile, TFolder, type App } from "obsidian";
 import { SyncApiClient } from "./api-client.js";
 import type { PluginSettings } from "./settings.js";
@@ -7,8 +7,10 @@ import type { LocalNoteState, PendingManualResolution } from "./sync-state.js";
 
 interface LocalNote {
   path: string;
-  content: string;
+  content?: string;
+  contentBase64?: string;
   contentHash: string;
+  isBinary: boolean;
 }
 
 interface PulledChanges {
@@ -78,6 +80,7 @@ export class SyncEngine {
       if (note.deleted || localPaths.has(note.path) || (rename && localPaths.has(rename.newPath)) || pendingConflictNoteIds.has(note.noteId)) continue;
       await this.pushOperation({
         opId: crypto.randomUUID(), deviceId, noteId: note.noteId, kind: "delete", baseVersion: note.version,
+        ...(note.isBinary ? { isBinary: true as const } : {}),
       }, deviceToken);
     }
 
@@ -87,9 +90,17 @@ export class SyncEngine {
       const note = state.notes[noteId];
       if (Object.values(state.pendingConflicts).some((conflict) => conflict.canonicalNote.noteId === noteId)) continue;
       if (!note || note.deleted) throw new Error(`The renamed note for “${rename.newPath}” is no longer available in sync state.`);
+      if (Boolean(note.isBinary) !== isBinaryPath(rename.newPath)) {
+        await this.pushOperation({
+          opId: crypto.randomUUID(), deviceId, noteId, kind: "delete", baseVersion: note.version,
+          ...(note.isBinary ? { isBinary: true as const } : {}),
+        }, deviceToken);
+        continue;
+      }
       if (note.path !== rename.newPath) {
         await this.pushOperation({
           opId: crypto.randomUUID(), deviceId, noteId, kind: "rename", baseVersion: note.version, path: rename.newPath,
+          ...(note.isBinary ? { isBinary: true as const } : {}),
         }, deviceToken);
       }
     }
@@ -99,25 +110,23 @@ export class SyncEngine {
     const renamedIdsByPath = new Map(Object.entries(state.pendingRenames).map(([noteId, rename]) => [rename.newPath, noteId]));
     const pendingNoteIds = new Set(state.outbox.map((operation) => operation.noteId));
     const pendingCreatePaths = new Set(state.outbox.flatMap((operation) => operation.kind === "create" ? [operation.path] : []));
-    const operations: NoteOperation[] = [];
+    const operations: SyncOperation[] = [];
     for (const local of localNotes) {
       const renamedNoteId = renamedIdsByPath.get(local.path);
       const tracked = trackedByPath.get(local.path) ?? (renamedNoteId ? state.notes[renamedNoteId] : undefined);
       if (!tracked) {
         if (pendingCreatePaths.has(local.path)) continue;
-        operations.push({
-          opId: crypto.randomUUID(), deviceId, noteId: crypto.randomUUID(), kind: "create", baseVersion: null,
-          path: local.path, content: local.content,
-        });
+        operations.push(local.isBinary
+          ? { opId: crypto.randomUUID(), deviceId, noteId: crypto.randomUUID(), kind: "create", baseVersion: null, path: local.path, isBinary: true, contentBase64: await this.readBinaryPayload(local) }
+          : { opId: crypto.randomUUID(), deviceId, noteId: crypto.randomUUID(), kind: "create", baseVersion: null, path: local.path, content: local.content ?? "" });
       } else if (tracked.contentHash !== local.contentHash) {
         if (pendingNoteIds.has(tracked.noteId) || pendingConflictNoteIds.has(tracked.noteId)) continue;
         if (renamedNoteId && tracked.path !== local.path) {
           throw new Error(`Rename “${tracked.path}” to “${local.path}” was not accepted yet; the note was left unchanged remotely.`);
         }
-        operations.push({
-          opId: crypto.randomUUID(), deviceId, noteId: tracked.noteId, kind: "update", baseVersion: tracked.version,
-          content: local.content,
-        });
+        operations.push(local.isBinary
+          ? { opId: crypto.randomUUID(), deviceId, noteId: tracked.noteId, kind: "update", baseVersion: tracked.version, isBinary: true, contentBase64: await this.readBinaryPayload(local) }
+          : { opId: crypto.randomUUID(), deviceId, noteId: tracked.noteId, kind: "update", baseVersion: tracked.version, content: local.content ?? "" });
       }
     }
 
@@ -130,11 +139,13 @@ export class SyncEngine {
     this.assertSupportedChanges(pulled.changes);
     const appliedNotes = await this.applyChanges(pulled.changes);
     await this.stateStore.checkpointPull(this.vaultId, pulled.nextCursor, appliedNotes);
-    this.onStatus(`Sync complete. ${localNotes.length} local Markdown note${localNotes.length === 1 ? "" : "s"} checked.`);
+    this.onStatus(`Sync complete. ${localNotes.length} local file${localNotes.length === 1 ? "" : "s"} checked.`);
   }
 
-  private async sendQueuedOperation(operation: NoteOperation, deviceToken: string): Promise<void> {
-    const result = await this.client.pushNote(this.vaultId, deviceToken, operation);
+  private async sendQueuedOperation(operation: SyncOperation, deviceToken: string): Promise<void> {
+    const result = "isBinary" in operation
+      ? await this.client.pushBinary(this.vaultId, deviceToken, operation)
+      : await this.client.pushNote(this.vaultId, deviceToken, operation);
     if (result.status === "applied" || result.status === "already-deleted") {
       await this.stateStore.acknowledge(this.vaultId, operation.opId, [toLocalState(result.note)]);
       return;
@@ -171,18 +182,33 @@ export class SyncEngine {
   }
 
   private async readLocalNotes(): Promise<LocalNote[]> {
-    const files = this.app.vault.getMarkdownFiles()
+    const files = this.app.vault.getFiles()
       .filter((file) => !isIgnoredPath(file.path))
       .sort((left, right) => left.path.localeCompare(right.path));
-    return Promise.all(files.map(async (file) => {
-      validateLocalPath(file.path);
-      const content = await this.app.vault.cachedRead(file);
-      return { path: file.path, content, contentHash: await hashContent(content) };
-    }));
+    const notes: LocalNote[] = [];
+    for (const file of files) {
+      validateLocalPath(file.path, file.extension.toLowerCase() !== "md");
+      if (file.extension.toLowerCase() === "md") {
+        const content = await this.app.vault.cachedRead(file);
+        notes.push({ path: file.path, content, contentHash: await hashContent(content), isBinary: false });
+        continue;
+      }
+      const buffer = await this.app.vault.readBinary(file);
+      notes.push({ path: file.path, contentHash: await hashBytes(buffer), isBinary: true });
+    }
+    return notes;
+  }
+
+  private async readBinaryPayload(note: LocalNote): Promise<string> {
+    const file = this.app.vault.getAbstractFileByPath(note.path);
+    if (!(file instanceof TFile)) throw new Error(`The local file “${note.path}” disappeared before it could be queued.`);
+    const bytes = await this.app.vault.readBinary(file);
+    if (await hashBytes(bytes) !== note.contentHash) throw new Error(`The local file “${note.path}” changed while sync was preparing it; run Sync now again.`);
+    return arrayBufferToBase64(bytes);
   }
 
   private assertSupportedChanges(changes: ChangeRecord[]): void {
-    for (const change of changes) validateLocalPath(change.note.path);
+    for (const change of changes) validateLocalPath(change.note.path, Boolean(change.note.isBinary));
   }
 
   private assertLocalInventoryUnchanged(before: LocalNote[], after: LocalNote[]): void {
@@ -208,7 +234,7 @@ export class SyncEngine {
     }
   }
 
-  private async pushOperation(operation: NoteOperation, deviceToken: string): Promise<void> {
+  private async pushOperation(operation: SyncOperation, deviceToken: string): Promise<void> {
     await this.stateStore.enqueue(this.vaultId, operation);
     await this.sendQueuedOperation(operation, deviceToken);
   }
@@ -249,15 +275,9 @@ export class SyncEngine {
       const path = conflict.attemptedPath ?? operation.path;
       const file = this.app.vault.getAbstractFileByPath(path);
       if (!(file instanceof TFile)) throw new Error(`The renamed local note “${path}” is missing; it cannot be retried as a new note.`);
-      const replacement: NoteOperation = {
-        opId: crypto.randomUUID(),
-        deviceId: operation.deviceId,
-        noteId: crypto.randomUUID(),
-        kind: "create",
-        baseVersion: null,
-        path,
-        content: await this.app.vault.cachedRead(file),
-      };
+      const replacement: SyncOperation = "isBinary" in operation
+        ? { opId: crypto.randomUUID(), deviceId: operation.deviceId, noteId: crypto.randomUUID(), kind: "create", baseVersion: null, path, isBinary: true, contentBase64: arrayBufferToBase64(await this.app.vault.readBinary(file)) }
+        : { opId: crypto.randomUUID(), deviceId: operation.deviceId, noteId: crypto.randomUUID(), kind: "create", baseVersion: null, path, content: await this.app.vault.cachedRead(file) };
       await this.stateStore.retryManualResolution(this.vaultId, opId, replacement);
       return;
     }
@@ -266,11 +286,11 @@ export class SyncEngine {
       opId: crypto.randomUUID(),
       baseVersion: conflict.canonicalNote.version,
     };
-    let replacement: NoteOperation;
+    let replacement: SyncOperation;
     if (operation.kind === "rename") {
-      replacement = { ...base, kind: "rename", baseVersion: conflict.canonicalNote.version, path: conflict.attemptedPath ?? operation.path };
+      replacement = { ...base, kind: "rename", baseVersion: conflict.canonicalNote.version, path: conflict.attemptedPath ?? operation.path } as SyncOperation;
     } else if (operation.kind === "delete") {
-      replacement = { ...base, kind: "delete", baseVersion: conflict.canonicalNote.version };
+      replacement = { ...base, kind: "delete", baseVersion: conflict.canonicalNote.version } as SyncOperation;
     } else {
       throw new Error(`This ${operation.kind} conflict cannot be retried from the manual-resolution panel.`);
     }
@@ -293,12 +313,12 @@ export class SyncEngine {
       }
       const conflictSnapshot = latest.get(pending.conflictNoteId) ?? conflictEvent.note;
       const canonicalSnapshot = latest.get(pending.canonicalNote.noteId) ?? pending.canonicalNote;
-      const operationHash = await hashContent(operation.content);
+      const operationHash = await operationHashValue(operation);
       const localRename = state.pendingRenames[operation.noteId];
       const renamedFile = localRename ? this.app.vault.getAbstractFileByPath(localRename.newPath) : null;
       const preserveAtRenamedPath = renamedFile instanceof TFile
         && canonicalSnapshot.path !== localRename?.newPath
-        && await hashContent(await this.app.vault.cachedRead(renamedFile)) === operationHash
+        && await hashFile(this.app, renamedFile) === operationHash
         && conflictSnapshot.contentHash === operationHash;
       if (!preserveAtRenamedPath) {
         await this.writeSnapshot(conflictSnapshot, undefined, state.notes[conflictSnapshot.noteId]);
@@ -344,6 +364,10 @@ export class SyncEngine {
     allowMissingKnown = false,
     forceOverwrite = false,
   ): Promise<void> {
+    if (snapshot.isBinary) {
+      await this.writeBinarySnapshot(snapshot, expectedCurrentHash, known, allowMissingKnown, forceOverwrite);
+      return;
+    }
     if (isIgnoredPath(snapshot.path)) throw new Error(`The server returned an ignored Vault path: ${snapshot.path}.`);
 
     if (snapshot.deleted || snapshot.content === null) {
@@ -421,6 +445,71 @@ export class SyncEngine {
     await this.app.vault.create(snapshot.path, snapshot.content);
   }
 
+  private async writeBinarySnapshot(
+    snapshot: NoteSnapshot,
+    expectedCurrentHash?: string,
+    known?: LocalNoteState,
+    allowMissingKnown = false,
+    forceOverwrite = false,
+  ): Promise<void> {
+    validateLocalPath(snapshot.path, true);
+    if (snapshot.deleted || snapshot.content === null) {
+      const deletePath = known?.path ?? snapshot.path;
+      const existing = this.app.vault.getAbstractFileByPath(deletePath);
+      if (!existing) return;
+      if (!(existing instanceof TFile)) throw new Error(`A folder exists at deleted file path “${deletePath}”.`);
+      const currentHash = await hashFile(this.app, existing);
+      if (!forceOverwrite && expectedCurrentHash && currentHash !== expectedCurrentHash) throw new Error(`The local file “${deletePath}” changed while syncing; it was left untouched.`);
+      if (!forceOverwrite && !expectedCurrentHash && known && currentHash !== known.contentHash) throw new Error(`The local file “${deletePath}” has unpushed edits; it was left untouched.`);
+      if (!forceOverwrite && !expectedCurrentHash && !known) throw new Error(`An untracked local file exists at deleted path “${deletePath}”; it was left untouched.`);
+      await this.app.vault.trash(existing, true);
+      return;
+    }
+
+    const bytes = await this.client.downloadBinary(this.vaultId, snapshot.noteId, snapshot.version, this.settings.deviceToken);
+    const targetHash = snapshot.contentHash ?? await hashBytes(bytes);
+    if (await hashBytes(bytes) !== targetHash) throw new Error(`The downloaded file “${snapshot.path}” did not match its server hash; the cursor was not advanced.`);
+    if (known && known.path !== snapshot.path) {
+      const oldFile = this.app.vault.getAbstractFileByPath(known.path);
+      const destination = this.app.vault.getAbstractFileByPath(snapshot.path);
+      if (destination instanceof TFolder) throw new Error(`A folder already exists at file path “${snapshot.path}”.`);
+      if (destination instanceof TFile) {
+        if (await hashFile(this.app, destination) === targetHash) {
+          if (oldFile instanceof TFile && oldFile.path !== destination.path) await this.app.vault.trash(oldFile, true);
+          return;
+        }
+        if (!forceOverwrite) throw new Error(`A local file already exists at renamed file path “${snapshot.path}”; it was left untouched.`);
+        await this.app.vault.modifyBinary(destination, bytes);
+        if (oldFile instanceof TFile && oldFile.path !== destination.path) await this.app.vault.trash(oldFile, true);
+        return;
+      }
+      if (oldFile instanceof TFile) {
+        const oldHash = await hashFile(this.app, oldFile);
+        if (!forceOverwrite && expectedCurrentHash && oldHash !== expectedCurrentHash) throw new Error(`The local file “${known.path}” changed while syncing; it was left untouched.`);
+        if (!forceOverwrite && !expectedCurrentHash && oldHash !== known.contentHash) throw new Error(`The local file “${known.path}” has unpushed edits; it was left untouched.`);
+        await this.ensureParentFolder(snapshot.path);
+        await this.renameRemoteFile(oldFile, snapshot.path);
+      } else if (!forceOverwrite && !allowMissingKnown) {
+        throw new Error(`The tracked local file “${known.path}” is missing; it was left untouched.`);
+      }
+    }
+
+    const existing = this.app.vault.getAbstractFileByPath(snapshot.path);
+    if (existing instanceof TFolder) throw new Error(`A folder already exists at file path “${snapshot.path}”.`);
+    if (existing instanceof TFile) {
+      const currentHash = await hashFile(this.app, existing);
+      if (currentHash === targetHash) return;
+      if (!forceOverwrite && expectedCurrentHash && currentHash !== expectedCurrentHash) throw new Error(`The local file “${snapshot.path}” changed while syncing; it was left untouched.`);
+      if (!forceOverwrite && !expectedCurrentHash && known && currentHash !== known.contentHash) throw new Error(`The local file “${snapshot.path}” has unpushed edits; it was left untouched.`);
+      if (!forceOverwrite && !expectedCurrentHash && !known) throw new Error(`An untracked local file already exists at “${snapshot.path}”; it was left untouched.`);
+      await this.app.vault.modifyBinary(existing, bytes);
+      return;
+    }
+    if (known && !allowMissingKnown) throw new Error(`The tracked local file “${known.path}” is missing; it was not recreated automatically.`);
+    await this.ensureParentFolder(snapshot.path);
+    await this.app.vault.createBinary(snapshot.path, bytes);
+  }
+
   private async ensureParentFolder(path: string): Promise<void> {
     const segments = path.split("/");
     segments.pop();
@@ -439,14 +528,18 @@ function isIgnoredPath(path: string): boolean {
   return path.split("/").some((segment) => [".obsidian", ".trash"].includes(segment.toLowerCase()));
 }
 
-function validateLocalPath(path: string): void {
+function isBinaryPath(path: string): boolean {
+  return !path.toLowerCase().endsWith(".md");
+}
+
+function validateLocalPath(path: string, isBinary = false): void {
   const segments = path.split("/");
   if (
     path !== path.normalize("NFC")
     || !path
     || path.startsWith("/")
     || path.includes("\\")
-    || !path.toLowerCase().endsWith(".md")
+    || (!isBinary && !path.toLowerCase().endsWith(".md"))
     || new TextEncoder().encode(path).length > 1024
     || segments.some((segment) => !segment || segment === "." || segment === ".." || [".obsidian", ".trash"].includes(segment.toLowerCase()))
   ) {
@@ -467,11 +560,47 @@ function toLocalState(note: NoteSnapshot): LocalNoteState {
     version: note.version,
     contentHash: note.contentHash,
     deleted: note.deleted,
+    isBinary: note.isBinary,
   };
 }
 
 async function hashContent(content: string): Promise<string> {
-  const bytes = new TextEncoder().encode(content);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return hashBytes(new TextEncoder().encode(content).buffer);
+}
+
+async function hashBytes(content: ArrayBuffer): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", content);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function hashFile(app: App, file: TFile): Promise<string> {
+  return file.extension.toLowerCase() === "md"
+    ? hashContent(await app.vault.cachedRead(file))
+    : hashBytes(await app.vault.readBinary(file));
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let start = 0; start < bytes.length; start += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(start, start + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function base64ToArrayBuffer(value: string): ArrayBuffer {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+  return bytes.buffer;
+}
+
+async function operationHashValue(operation: SyncOperation): Promise<string> {
+  if ("isBinary" in operation) {
+    return operation.kind === "create" || operation.kind === "update"
+      ? hashBytes(base64ToArrayBuffer(operation.contentBase64))
+      : "";
+  }
+  return operation.kind === "create" || operation.kind === "update" ? hashContent(operation.content) : "";
 }

@@ -49,7 +49,7 @@ export class VaultSyncSettingTab extends PluginSettingTab {
           },
           {
             name: "Pairing code",
-            desc: "Enter a one-time code created from the server shell.",
+            desc: "Enter a one-time code created from the installation page or server shell.",
             render: (setting: Setting) => {
               setting.addText((text) => text
                 .setPlaceholder("One-time pairing code")
@@ -92,7 +92,7 @@ export class VaultSyncSettingTab extends PluginSettingTab {
           },
           {
             name: "Automatic sync",
-            desc: "Sync local Markdown changes 5 seconds after the last change. Remote changes are checked when a sync runs; there is no periodic polling.",
+            desc: "Sync local file changes 5 seconds after the last change. Remote changes are checked when a sync runs; there is no periodic polling.",
             render: (setting: Setting) => {
               setting.addToggle((toggle) => toggle
                 .setValue(this.plugin.settings.automaticSync)

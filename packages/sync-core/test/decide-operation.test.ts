@@ -9,6 +9,8 @@ const currentNote: NoteSnapshot = {
   version: 4,
   deleted: false,
   contentHash: "hash-4",
+  isBinary: false,
+  byteSize: null,
 };
 
 const update = (baseVersion: number, content = "device content"): NoteOperation => ({

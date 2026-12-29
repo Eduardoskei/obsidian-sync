@@ -3,16 +3,18 @@
 ## Scope
 
 - One personal owner; multiple revocable devices; one or more private Vaults.
-- Markdown notes only. Each note has a stable ID independent of its relative path.
-- REST push/pull; no real-time collaboration, attachments, or end-to-end encryption.
+- All regular Vault files except `.obsidian` and `.trash`, including Markdown
+  notes and binary attachments. Each file has a stable ID independent of its path.
+- REST push/pull; no real-time collaboration or end-to-end encryption.
 - The server is authoritative for accepted versions and change ordering.
 
 ## Operation envelope
 
 Every operation has a globally unique `opId`, the source `deviceId`, a stable
 `noteId`, a kind, and (except create) a `baseVersion`. Create uses version 1 and
-`baseVersion: null`. Update carries the full Markdown content; rename carries a
-new relative path; delete carries no content. Paths are relative to the Vault.
+`baseVersion: null`. Markdown updates carry the full text. Binary creates and
+updates carry raw bytes and are limited to 50 MiB. Rename carries a new relative
+path; delete carries no content. Paths are relative to the Vault.
 The API must reject absolute paths, traversal segments, and `.obsidian` paths.
 
 ## Push semantics
@@ -62,20 +64,22 @@ pull. Per-Vault serialized writes ensure a visible cursor cannot hide a lower
 cursor that commits later.
 
 The client persists the returned cursor only after it has applied every change
-through `nextCursor`. Applying a remote change must be safe to repeat after a
-crash. Conflict copies are ordinary note snapshots with their own stable IDs.
+through `nextCursor`. Binary change records contain metadata and a content hash;
+the client downloads raw bytes before applying the change and checkpointing the
+cursor. Applying a remote change must be safe to repeat after a crash. Conflict
+copies are ordinary file snapshots with their own stable IDs.
 
 ## Local durability and startup
 
 Persist an operation to the local outbox before sending it. Keep it until the
-server returns a durable idempotent result. On startup, scan visible Markdown
-files, reconcile them against local note-ID/path/hash state, then pull from the
-persisted cursor. Ignore `.obsidian`. The plugin must suppress its own remote
+server returns a durable idempotent result. On startup, scan visible files,
+reconcile them against local file-ID/path/hash state, then pull from the
+persisted cursor. Ignore `.obsidian` and `.trash`. The plugin must suppress its own remote
 writes from becoming new local operations, while still reconciling after a
 crash between file application and cursor persistence.
 
 The Obsidian plugin starts a sync when the Vault opens and, by default, five
-seconds after a local Markdown note is created, modified, renamed, or deleted.
+seconds after a local file is created, modified, renamed, or deleted.
 The setting can be disabled. The plugin does not poll the server periodically;
 remote changes are discovered at startup, during a sync triggered by a local
 change, or when the user starts a sync manually.
@@ -88,8 +92,8 @@ change, or when the user starts a sync manually.
 - Normalize paths to Unicode NFC and `/` separators; reject absolute paths,
   backslashes, empty, `.` and `..` segments, and any `.obsidian` segment
   case-insensitively. Path uniqueness is case-sensitive in the MVP.
-- Maximum Markdown body size is 2 MiB UTF-8; pull defaults to 100 records and
-  caps a page at 250.
+- Maximum Markdown body size is 2 MiB UTF-8 and binary file size is 50 MiB;
+  pull defaults to 100 records and caps a page at 250.
 - Pairing codes are random, single-use, and valid for 10 minutes. Device tokens
   are random, stored only as SHA-256 hashes on the server, and do not expire
   automatically; revoke a device and pair it again to rotate its credential.
