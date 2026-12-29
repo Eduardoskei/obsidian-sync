@@ -207,6 +207,23 @@ describe("SyncEngine", () => {
     expect(harness.client.pushNote).toHaveBeenCalledOnce();
   });
 
+  it("identifies the tracked and untracked paths when a rename was not captured", async () => {
+    const harness = makeHarness({ "Validação/desktop.md": "local content" });
+    await harness.store.observeRemoteNote(vaultId, {
+      noteId: "tracked-desktop",
+      path: "desktop.md",
+      version: 1,
+      contentHash: "remote-hash",
+      deleted: false,
+    });
+    harness.client.pullNotes.mockResolvedValue({ upperBound: 1, nextCursor: 1, changes: [], hasMore: false });
+
+    await expect(harness.engine.sync()).rejects.toThrow(
+      "tracked file(s) “desktop.md” are missing while untracked file(s) “Validação/desktop.md” exist",
+    );
+    expect(harness.client.pushNote).not.toHaveBeenCalled();
+  });
+
   it("rejects a second concurrent sync call", async () => {
     const harness = makeHarness();
     let release!: () => void;
