@@ -249,14 +249,16 @@ export class SyncEngine {
     const trackedPaths = new Set(Object.values(state.notes).filter((note) => !note.deleted).map((note) => note.path));
     const pendingCreates = new Set(state.outbox.flatMap((operation) => operation.kind === "create" ? [operation.path] : []));
     const renamedDestinations = new Set(Object.values(state.pendingRenames).map((rename) => rename.newPath));
-    const missingTracked = Object.values(state.notes).some((note) =>
+    const missingTracked = Object.values(state.notes).filter((note) =>
       !note.deleted && !localPaths.has(note.path) && !renamedDestinations.has(note.path) && !state.pendingRenames[note.noteId],
     );
-    const newLocal = localNotes.some((note) =>
+    const newLocal = localNotes.filter((note) =>
       !trackedPaths.has(note.path) && !pendingCreates.has(note.path) && !renamedDestinations.has(note.path),
     );
-    if (missingTracked && newLocal) {
-      throw new Error("A tracked note is missing while another untracked note exists. The plugin cannot safely tell a rename from a delete plus create; no files or remote notes were changed.");
+    if (missingTracked.length > 0 && newLocal.length > 0) {
+      const missingPaths = missingTracked.map((note) => `“${note.path}”`).join(", ");
+      const untrackedPaths = newLocal.map((note) => `“${note.path}”`).join(", ");
+      throw new Error(`Sync stopped because tracked file(s) ${missingPaths} are missing while untracked file(s) ${untrackedPaths} exist. The plugin cannot safely distinguish a rename from a delete plus create.`);
     }
   }
 
@@ -479,7 +481,7 @@ export class SyncEngine {
     forceOverwrite = false,
   ): Promise<void> {
     validateLocalPath(snapshot.path, true);
-    if (snapshot.deleted || snapshot.content === null) {
+    if (snapshot.deleted) {
       const deletePath = known?.path ?? snapshot.path;
       const existing = this.app.vault.getAbstractFileByPath(deletePath);
       if (!existing) return;
