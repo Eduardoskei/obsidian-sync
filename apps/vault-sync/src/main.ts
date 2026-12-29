@@ -178,6 +178,7 @@ export default class VaultSyncPlugin extends Plugin {
     this.settingTab?.update();
     try {
       try {
+        await this.renameCaptureTail;
         await this.createSyncEngine().sync();
       } catch (error) {
         if (!(error instanceof InitialMergeRequiredError)) throw error;
