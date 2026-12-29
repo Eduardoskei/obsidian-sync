@@ -11,7 +11,9 @@ core. Stage 2 adds the NestJS API, PostgreSQL schema, single-use device
 pairing, revocation, health checks, and Vault discovery. The API milestone now
 also includes idempotent note push and bounded cursor-based pull. Stage 3 has
 started with an Obsidian plugin that pairs a device, selects a remote Vault,
-and manually syncs Markdown note creates, updates, renames, and deletions.
+and syncs all regular Vault files except `.obsidian` and `.trash`, including
+Markdown notes and binary attachments such as images and PDFs. Binary files up
+to 50 MiB are stored in PostgreSQL and transferred as raw bytes.
 Renames are recorded while the plugin is loaded; when a rename cannot be
 identified safely, sync stops instead of guessing. Remote deletions go to the
 device's trash. Server conflicts that require manual resolution remain pending
@@ -22,13 +24,15 @@ without changing files; one side must be empty for automatic bootstrap.
 The public installation page can generate a one-time pairing code for a
 self-hosted server after the administrative account is configured.
 After pairing, the plugin syncs when the Vault opens and, by default, five
-seconds after a local Markdown note is created, modified, renamed, or deleted.
+seconds after a local file is created, modified, renamed, or deleted.
 This automatic behavior can be disabled in plugin settings. The plugin does
 not poll for remote changes; it discovers them on startup, after a local change
 triggers a sync, or when **Sync now** is used.
 
 See [`docs/sync-protocol.md`](docs/sync-protocol.md) and
-[`docs/adr/0001-mvp-sync-decisions.md`](docs/adr/0001-mvp-sync-decisions.md).
+[`docs/adr/0001-mvp-sync-decisions.md`](docs/adr/0001-mvp-sync-decisions.md),
+[`docs/adr/0002-api-foundation.md`](docs/adr/0002-api-foundation.md), and
+[`docs/adr/0003-binary-vault-files.md`](docs/adr/0003-binary-vault-files.md).
 
 ## Development
 
@@ -68,10 +72,13 @@ The local PostgreSQL container binds to `127.0.0.1:25432`; API routes are
 `GET /health/live`, `GET /health/ready`, `POST /v1/devices/pair`, authenticated
 `POST /v1/admin/pairing-codes` with HTTP Basic, `GET/POST /v1/vaults`,
 `POST /v1/vaults/:vaultId/notes/push`, and
-`GET /v1/vaults/:vaultId/notes/pull`. Swagger UI is at `/docs`; the OpenAPI
+`GET /v1/vaults/:vaultId/notes/pull`, `POST /v1/vaults/:vaultId/notes/files/push`,
+and `GET /v1/vaults/:vaultId/notes/files/:noteId/content`. Binary file bodies
+are limited to 50 MiB. Swagger UI is at `/docs`; the OpenAPI
 JSON is at `/docs-json`. The API reflects request origins for CORS so the
 public installation page can call the self-hosted server. Pairing-code
-generation still requires the administrative username and password.
+generation still requires the administrative username and password. Any reverse
+proxy in front of the API must allow request bodies of at least 50 MiB.
 
 Validation commands:
 
@@ -93,7 +100,7 @@ settings or refresh and select an existing one. Creating a Vault adds it to the
 list without selecting it; select it before using **Sync now**. Once paired
 and associated with a remote Vault, the plugin also syncs automatically when
 the Vault finishes opening and after local
-Markdown changes when automatic sync is enabled. Sync only runs while Obsidian
+file changes when automatic sync is enabled. Sync only runs while Obsidian
 is open; if startup sync fails, it reports the failure and tries again the next
 time the Vault opens. The plugin stores its device token and pending note
 operations with its local plugin data without encryption.

@@ -50,13 +50,28 @@ export class PullNotesQueryDto {
   limit?: number;
 }
 
+export class BinaryPushQueryDto {
+  @ApiProperty({ type: String, description: "Globally unique idempotency key for this file operation.", format: "uuid", example: "c1b0f35a-6704-4e62-b4d3-5df6e977141c" })
+  @IsUUID() opId!: string;
+  @ApiProperty({ type: String, description: "Stable Vault file ID.", format: "uuid", example: "8d3be217-2a0e-4c44-a514-f1abfe73a235" })
+  @IsUUID() noteId!: string;
+  @ApiProperty({ type: String, description: "Binary file operation.", enum: ["create", "update", "rename", "delete"], example: "create" })
+  @IsIn(["create", "update", "rename", "delete"]) kind!: "create" | "update" | "rename" | "delete";
+  @ApiPropertyOptional({ type: Number, description: "Base version for update, rename, or delete; use 1 or greater.", example: 3, minimum: 1 })
+  @ValidateIf((dto: BinaryPushQueryDto) => dto.kind !== "create") @Transform(({ value }) => Number(value)) @IsInt() @Min(1) baseVersion?: number | null;
+  @ApiPropertyOptional({ type: String, description: "Vault-relative file path for create or rename.", example: "Attachments/diagram.png", maxLength: 1024 })
+  @ValidateIf((dto: BinaryPushQueryDto) => dto.kind === "create" || dto.kind === "rename") @IsString() @MaxLength(1024) path?: string;
+}
+
 export class NoteSnapshotDto implements NoteSnapshot {
   @ApiProperty({ type: String, description: "Stable note ID.", format: "uuid", example: "8d3be217-2a0e-4c44-a514-f1abfe73a235" }) noteId!: string;
   @ApiProperty({ type: String, description: "Normalized Vault-relative path.", example: "Ideas/Sync.md" }) path!: string;
-  @ApiProperty({ type: String, description: "Markdown content; null for a tombstone.", nullable: true, example: "# Ideas\n" }) content!: string | null;
+  @ApiProperty({ type: String, description: "Markdown text; null for binary-file metadata and tombstones.", nullable: true, example: "# Ideas\n" }) content!: string | null;
   @ApiProperty({ type: Number, description: "Accepted optimistic version.", example: 4, minimum: 1 }) version!: number;
   @ApiProperty({ type: Boolean, description: "Whether this snapshot is a deletion tombstone.", example: false }) deleted!: boolean;
-  @ApiProperty({ type: String, description: "SHA-256 of the UTF-8 Markdown content, or null for a tombstone.", nullable: true, example: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" }) contentHash!: string | null;
+  @ApiProperty({ type: String, description: "SHA-256 of Markdown UTF-8 bytes or binary file bytes; null for a tombstone.", nullable: true, example: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" }) contentHash!: string | null;
+  @ApiProperty({ type: Boolean, description: "True when file bytes are available through the binary content endpoint.", example: false }) isBinary!: boolean;
+  @ApiProperty({ type: Number, description: "Binary file size in bytes, or null for Markdown and tombstones.", nullable: true, example: 34821 }) byteSize!: number | null;
 }
 
 export class OperationResultDto {

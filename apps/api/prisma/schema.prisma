@@ -72,6 +72,9 @@ model Note {
   vaultId     String    @map("vault_id") @db.Uuid
   path        String    @db.VarChar(1024)
   content     String?
+  binaryContent Bytes?   @map("binary_content")
+  isBinary    Boolean   @default(false) @map("is_binary")
+  byteSize    Int?      @map("byte_size")
   version     Int       @default(1)
   contentHash String?   @map("content_hash") @db.Char(64)
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)

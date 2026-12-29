@@ -1,5 +1,5 @@
 import { requestUrl, type RequestUrlParam } from "obsidian";
-import type { NoteOperation, OperationResult, PullPage } from "@obsidian-sync/contracts";
+import type { BinaryFileOperation, NoteOperation, OperationResult, PullPage } from "@obsidian-sync/contracts";
 import type { RemoteVault } from "./settings.js";
 
 declare const __VAULT_SYNC_DEV__: boolean;
@@ -49,6 +49,34 @@ export class SyncApiClient {
     });
   }
 
+  async pushBinary(vaultId: string, deviceToken: string, operation: BinaryFileOperation): Promise<OperationResult> {
+    const query = new URLSearchParams({ opId: operation.opId, noteId: operation.noteId, kind: operation.kind });
+    if (operation.kind !== "create") query.set("baseVersion", String(operation.baseVersion));
+    if (operation.kind === "create" || operation.kind === "rename") query.set("path", operation.path);
+    const content = operation.kind === "create" || operation.kind === "update"
+      ? base64ToArrayBuffer(operation.contentBase64)
+      : new ArrayBuffer(0);
+    const response = await this.send<OperationResult>({
+      method: "POST",
+      path: `/v1/vaults/${encodeURIComponent(vaultId)}/notes/files/push?${query.toString()}`,
+      deviceToken,
+      body: content,
+      contentType: "application/octet-stream",
+    });
+    return response;
+  }
+
+  async downloadBinary(vaultId: string, noteId: string, version: number, deviceToken: string): Promise<ArrayBuffer> {
+    const response = await requestUrl({
+      url: `${normalizeServerUrl(this.serverUrl)}/v1/vaults/${encodeURIComponent(vaultId)}/notes/files/${encodeURIComponent(noteId)}/content?version=${version}`,
+      method: "GET",
+      headers: { Authorization: `Bearer ${deviceToken}` },
+      throw: false,
+    });
+    if (response.status < 200 || response.status >= 300) throw new Error(`The server returned HTTP ${response.status} while downloading a file.`);
+    return response.arrayBuffer;
+  }
+
   async pullNotes(vaultId: string, deviceToken: string, afterCursor: number, limit = 100): Promise<PullPage> {
     const query = new URLSearchParams({ afterCursor: String(afterCursor), limit: String(limit) });
     return this.send<PullPage>({
@@ -62,6 +90,7 @@ export class SyncApiClient {
     method: "GET" | "POST";
     path: string;
     body?: unknown;
+    contentType?: string;
     deviceToken?: string;
   }): Promise<T> {
     const baseUrl = normalizeServerUrl(this.serverUrl);
@@ -70,9 +99,9 @@ export class SyncApiClient {
       method: input.method,
       headers: {
         ...(input.deviceToken ? { Authorization: `Bearer ${input.deviceToken}` } : {}),
-        ...(input.body ? { "Content-Type": "application/json" } : {}),
+        ...(input.body !== undefined ? { "Content-Type": input.contentType ?? "application/json" } : {}),
       },
-      ...(input.body ? { body: JSON.stringify(input.body) } : {}),
+      ...(input.body !== undefined ? { body: input.contentType ? input.body as string | ArrayBuffer : JSON.stringify(input.body) } : {}),
       throw: false,
     };
     const response = await requestUrl(request);
@@ -84,6 +113,13 @@ export class SyncApiClient {
     }
     return response.json as T;
   }
+}
+
+function base64ToArrayBuffer(value: string): ArrayBuffer {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+  return bytes.buffer;
 }
 
 export function normalizeServerUrl(value: string, allowPrivateLanHttp = ALLOW_PRIVATE_LAN_HTTP): string {

@@ -5,7 +5,7 @@ import { VaultSyncSettingTab } from "./settings-tab.js";
 import { SyncStateStore } from "./sync-state-store.js";
 import { SyncEngine } from "./sync-engine.js";
 import type { LocalNoteState, PendingManualResolution } from "./sync-state.js";
-import type { NoteOperation } from "@obsidian-sync/contracts";
+import type { SyncOperation } from "@obsidian-sync/contracts";
 
 const AUTOMATIC_SYNC_DEBOUNCE_MS = 5_000;
 
@@ -42,16 +42,16 @@ export default class VaultSyncPlugin extends Plugin {
       this.renameCaptureTail = capture.catch((error) => {
         new Notice(`Could not queue the note rename: ${errorMessage(error)}`);
       });
-      if (isMarkdownChange(file as TAbstractFile, String(oldPath), true)) this.scheduleAutomaticSync();
+      if (isSyncFileChange(file as TAbstractFile, String(oldPath), true)) this.scheduleAutomaticSync();
     }));
     this.registerEvent(this.app.vault.on("modify", (file) => {
-      if (isMarkdownChange(file as TAbstractFile)) this.scheduleAutomaticSync();
+      if (isSyncFileChange(file as TAbstractFile)) this.scheduleAutomaticSync();
     }));
     this.registerEvent(this.app.vault.on("create", (file) => {
-      if (isMarkdownChange(file as TAbstractFile)) this.scheduleAutomaticSync();
+      if (isSyncFileChange(file as TAbstractFile)) this.scheduleAutomaticSync();
     }));
     this.registerEvent(this.app.vault.on("delete", (file) => {
-      if (isMarkdownChange(file as TAbstractFile, undefined, true)) this.scheduleAutomaticSync();
+      if (isSyncFileChange(file as TAbstractFile, undefined, true)) this.scheduleAutomaticSync();
     }));
     this.register(() => {
       if (this.automaticSyncTimer !== undefined) window.clearTimeout(this.automaticSyncTimer);
@@ -124,7 +124,7 @@ export default class VaultSyncPlugin extends Plugin {
     return this.syncState.get(vaultId);
   }
 
-  enqueueNoteOperation(operation: NoteOperation, vaultId = this.settings.vaultId): Promise<void> {
+  enqueueNoteOperation(operation: SyncOperation, vaultId = this.settings.vaultId): Promise<void> {
     if (!vaultId) throw new Error("Select a remote Vault before queueing a note operation.");
     return this.syncState.enqueue(vaultId, operation);
   }
@@ -235,7 +235,7 @@ export default class VaultSyncPlugin extends Plugin {
     if (this.suppressedRemoteRenames.delete(key)) return;
     const vaultId = this.settings.vaultId;
     if (!vaultId || isIgnoredPath(oldPath) || isIgnoredPath(file.path)) return;
-    if (file instanceof TFile && file.extension.toLowerCase() !== "md") return;
+    if (file instanceof TFile && isIgnoredPath(file.path)) return;
 
     const state = this.syncState.get(vaultId);
     const currentPaths = new Map<string, string>();
@@ -295,9 +295,8 @@ function isIgnoredPath(path: string): boolean {
   return path.split("/").some((segment) => [".obsidian", ".trash"].includes(segment.toLowerCase()));
 }
 
-function isMarkdownChange(file: TAbstractFile, oldPath?: string, includeFolders = false): boolean {
+function isSyncFileChange(file: TAbstractFile, oldPath?: string, includeFolders = false): boolean {
   if (isIgnoredPath(file.path) || (oldPath !== undefined && isIgnoredPath(oldPath))) return false;
   if (file instanceof TFolder) return includeFolders;
-  if (!(file instanceof TFile)) return false;
-  return file.extension.toLowerCase() === "md" || oldPath?.toLowerCase().endsWith(".md") === true;
+  return file instanceof TFile;
 }

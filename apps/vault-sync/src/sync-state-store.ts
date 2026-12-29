@@ -1,4 +1,4 @@
-import type { NoteOperation, NoteSnapshot } from "@obsidian-sync/contracts";
+import type { NoteSnapshot, SyncOperation } from "@obsidian-sync/contracts";
 import { createEmptyVaultSyncState, type LocalNoteState, type PendingManualResolution, type VaultSyncState, type VaultSyncStates } from "./sync-state.js";
 
 function cloneVaultState(state: VaultSyncState): VaultSyncState {
@@ -19,7 +19,7 @@ function cloneVaultState(state: VaultSyncState): VaultSyncState {
   };
 }
 
-function sameOperation(left: NoteOperation, right: NoteOperation): boolean {
+function sameOperation(left: SyncOperation, right: SyncOperation): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
@@ -40,7 +40,7 @@ export class SyncStateStore {
   }
 
   /** Save the operation before the caller attempts to send it to the API. */
-  enqueue(vaultId: string, operation: NoteOperation): Promise<void> {
+  enqueue(vaultId: string, operation: SyncOperation): Promise<void> {
     return this.transact((states) => {
       const current = states[vaultId] ?? createEmptyVaultSyncState();
       const duplicate = current.outbox.find((item) => item.opId === operation.opId);
@@ -153,7 +153,7 @@ export class SyncStateStore {
     });
   }
 
-  retryManualResolution(vaultId: string, opId: string, replacement: NoteOperation): Promise<void> {
+  retryManualResolution(vaultId: string, opId: string, replacement: SyncOperation): Promise<void> {
     return this.transact((states) => {
       const current = states[vaultId] ?? createEmptyVaultSyncState();
       const conflict = current.manualResolutions?.[opId];

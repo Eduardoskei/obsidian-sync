@@ -1,6 +1,6 @@
 import "dotenv/config";
 import "reflect-metadata";
-import { json } from "express";
+import { json, raw } from "express";
 import { NestFactory } from "@nestjs/core";
 import { ValidationPipe } from "@nestjs/common";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
@@ -9,6 +9,7 @@ import { AppModule } from "./app.module.js";
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   // Leave room for JSON escaping while the service enforces the 2 MiB UTF-8 content limit.
+  app.use(raw({ type: "application/octet-stream", limit: "50mb" }));
   app.use(json({ limit: "13mb", strict: true }));
   app.enableCors({ origin: true, methods: ["GET", "POST", "OPTIONS"], allowedHeaders: ["Content-Type", "Authorization"] });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
