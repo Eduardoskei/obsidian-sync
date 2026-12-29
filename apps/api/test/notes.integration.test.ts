@@ -111,13 +111,17 @@ describe("note sync HTTP integration", () => {
       method: "POST",
       body: JSON.stringify(operation),
     });
-    if (response.status >= 500) throw new Error(`API returned ${response.status}:\n${apiLogs}`);
+    if (response.status >= 500) {
+      const responseBody = await response.text();
+      await delay(100);
+      throw new Error(`API returned ${response.status} (${responseBody}):\n${apiLogs}`);
+    }
     return { response, body: await response.json() };
   }
 
   async function pushBinary(
     fixture: Fixture,
-    operation: { opId: string; noteId: string; kind: "create" | "update"; baseVersion: number | null; path?: string },
+    operation: { opId: string; noteId: string; kind: "create" | "update" | "rename" | "delete"; baseVersion: number | null; path?: string },
     bytes: Uint8Array,
   ): Promise<{ response: Response; body: any }> {
     const query = new URLSearchParams({ opId: operation.opId, noteId: operation.noteId, kind: operation.kind });
@@ -128,7 +132,11 @@ describe("note sync HTTP integration", () => {
       body: Uint8Array.from(bytes).buffer,
       headers: { "content-type": "application/octet-stream" },
     });
-    if (response.status >= 500) throw new Error(`API returned ${response.status}:\n${apiLogs}`);
+    if (response.status >= 500) {
+      const responseBody = await response.text();
+      await delay(100);
+      throw new Error(`API returned ${response.status} (${responseBody}):\n${apiLogs}`);
+    }
     return { response, body: await response.json() };
   }
 
@@ -172,6 +180,31 @@ describe("note sync HTTP integration", () => {
 
     const staleVersion = await request(fixture, `/v1/vaults/${fixture.vaultId}/notes/files/${noteId}/content?version=1`);
     expect(staleVersion.status).toBe(409);
+  });
+
+  it("renames binary files without requiring a Markdown extension or content bytes", async () => {
+    const fixture = await createFixture();
+    const noteId = randomUUID();
+    const bytes = new Uint8Array([11, 22, 33, 44]);
+    const created = await pushBinary(fixture, {
+      opId: randomUUID(), noteId, kind: "create", baseVersion: null, path: "Attachments/diagram.png",
+    }, bytes);
+    expect(created.body).toMatchObject({ status: "applied", note: { noteId, version: 1, isBinary: true } });
+
+    const renamed = await pushBinary(fixture, {
+      opId: randomUUID(), noteId, kind: "rename", baseVersion: 1, path: "Attachments/diagram-renamed.png",
+    }, new Uint8Array());
+    expect(renamed.response.status).toBe(201);
+    expect(renamed.body).toMatchObject({
+      status: "applied",
+      note: { noteId, path: "Attachments/diagram-renamed.png", version: 2, isBinary: true, contentHash: sha256Bytes(bytes) },
+    });
+
+    const downloaded = await request(
+      fixture,
+      `/v1/vaults/${fixture.vaultId}/notes/files/${noteId}/content?version=2`,
+    );
+    expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(bytes);
   });
 
   it("upgrades legacy device credentials and rotates refresh tokens idempotently", async () => {

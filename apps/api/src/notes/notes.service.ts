@@ -73,7 +73,7 @@ export class NotesService {
     if (input.kind !== "create" && (!Number.isInteger(input.baseVersion) || (input.baseVersion ?? 0) < 1)) throw new BadRequestException("baseVersion must be a positive integer");
     if ((input.kind === "create" || input.kind === "rename") && input.path !== undefined) input.path = normalizePath(input.path);
     if ((input.kind === "create" || input.kind === "update") && input.content !== undefined && Buffer.byteLength(input.content, "utf8") > MAX_CONTENT_BYTES) throw new BadRequestException("content exceeds 2 MiB UTF-8");
-    if (binaryBytes === null && (input.kind === "create" || input.kind === "rename") && !input.path?.toLowerCase().endsWith(".md")) throw new BadRequestException("Markdown note paths must end in .md");
+    if (!isBinaryOperation && (input.kind === "create" || input.kind === "rename") && !input.path?.toLowerCase().endsWith(".md")) throw new BadRequestException("Markdown note paths must end in .md");
     if (isBinaryOperation && (input.kind === "create" || input.kind === "rename") && input.path?.toLowerCase().endsWith(".md")) throw new BadRequestException(".md paths must use the Markdown note operation");
 
     return this.prisma.$transaction(async (tx) => {
@@ -150,11 +150,37 @@ export class NotesService {
         } else if (collision) {
           result = { status: "manual-resolution", note: current, ...(input.kind === "rename" ? { attemptedPath: note.path } : {}) };
         } else {
-          await tx.note.upsert({
-            where: { id: note.noteId },
-            create: { id: note.noteId, vaultId, path: note.path, content: note.content, binaryContent: binaryBytes === null ? null : Buffer.from(binaryBytes), isBinary: note.isBinary, byteSize: note.byteSize, version: note.version, contentHash: note.contentHash, deletedAt: note.deleted ? now : null },
-            update: { path: note.path, content: note.content, binaryContent: note.deleted ? null : binaryBytes === null ? currentRow?.isBinary ? undefined : null : Buffer.from(binaryBytes), isBinary: note.isBinary, byteSize: note.byteSize, version: note.version, contentHash: note.contentHash, deletedAt: note.deleted ? now : null },
-          });
+          if (input.kind === "rename") {
+            await tx.note.update({
+              where: { id: note.noteId },
+              data: {
+                path: note.path,
+                version: note.version,
+                contentHash: note.contentHash,
+                isBinary: note.isBinary,
+                byteSize: note.byteSize,
+              },
+            });
+          } else {
+            await tx.note.upsert({
+              where: { id: note.noteId },
+              create: { id: note.noteId, vaultId, path: note.path, content: note.content, binaryContent: binaryBytes === null ? null : Buffer.from(binaryBytes), isBinary: note.isBinary, byteSize: note.byteSize, version: note.version, contentHash: note.contentHash, deletedAt: note.deleted ? now : null },
+              update: {
+                path: note.path,
+                content: note.content,
+                ...(note.deleted
+                  ? { binaryContent: null }
+                  : binaryBytes === null
+                    ? currentRow?.isBinary ? {} : { binaryContent: null }
+                    : { binaryContent: Buffer.from(binaryBytes) }),
+                isBinary: note.isBinary,
+                byteSize: note.byteSize,
+                version: note.version,
+                contentHash: note.contentHash,
+                deletedAt: note.deleted ? now : null,
+              },
+            });
+          }
           await writeChange(note, input.kind, input.opId);
           result = { status: "applied", note };
         }
