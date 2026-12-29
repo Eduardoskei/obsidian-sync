@@ -1,37 +1,43 @@
-# ADR 0003: Binary Vault files
+# ADR 0003: Arquivos binários do Vault
 
-- **Status:** accepted
-- **Scope:** extending the personal MVP to sync non-Markdown files
+- **Estado:** aceita
+- **Escopo:** extensão do MVP pessoal para sincronizar arquivos que não são
+  Markdown
 
-## Context
+## Contexto
 
-Obsidian Vaults commonly include images, PDFs, and other files referenced by
-Markdown notes. The original sync implementation stores Markdown text and does
-not transfer those attachments.
+Vaults do Obsidian costumam conter imagens, PDFs e outros arquivos referenciados
+por notas Markdown. A implementação original sincronizava texto Markdown, mas
+não transferia esses anexos.
 
-## Decisions
+## Decisões
 
-1. Sync every regular Vault file except paths under `.obsidian` and `.trash`.
-   Markdown stays on the text operation API; other file types use binary
-   operations.
-2. Store binary bytes in PostgreSQL `BYTEA` so note metadata, bytes, cursor
-   changes, and idempotency receipts can commit in one transaction.
-3. Limit each binary file to 50 MiB. Uploads use `application/octet-stream`;
-   pull change records carry metadata and clients download the exact requested
-   file version separately.
-4. Store binary SHA-256, byte size, stable file ID, path, version, and tombstone
-   metadata with the existing file record. Preserve stale binary edits as
-   conflict copies using the same server-generated path policy as Markdown.
-5. Persist binary operation bytes in the plugin outbox as Base64 so retries can
-   replay the exact operation after a network failure or process restart.
+1. Sincronizar todos os arquivos regulares do Vault, exceto os caminhos dentro
+   de `.obsidian` e `.trash`. Markdown continua usando a API de operações de
+   texto; os demais formatos usam operações binárias.
+2. Armazenar os bytes binários em `BYTEA` no PostgreSQL para que os bytes, os
+   metadados do arquivo, as alterações de cursor e os recibos idempotentes
+   possam ser confirmados na mesma transação.
+3. Limitar cada arquivo binário a 50 MiB. Os uploads usam
+   `application/octet-stream`; registros de pull carregam metadados e os
+   clientes baixam separadamente a versão exata solicitada.
+4. Armazenar junto ao registro de arquivo o SHA-256 dos bytes, o tamanho, o ID
+   estável, o caminho, a versão e os metadados de tombstone. Preservar edições
+   binárias com versão antiga em cópias de conflito, usando a mesma política de
+   caminhos gerados pelo servidor que vale para Markdown.
+5. Persistir os bytes das operações binárias na outbox do plugin como Base64
+   para poder repetir exatamente a operação após uma falha de rede ou
+   reinicialização do processo.
 
-## Consequences
+## Consequências
 
-- Database storage and backups grow with binary Vault contents. Server deploys
-  must support request bodies up to 50 MiB, plus HTTP and database overhead.
-- Binary data is not diffed, compressed, or end-to-end encrypted by this
-  milestone. Every accepted update stores the full file.
-- The local plugin data file can grow while large binary operations are pending
-  in the outbox.
-- Changing a file between `.md` and a non-Markdown extension is represented as
-  deleting the old file identity and creating a new one.
+- O uso de armazenamento e o tamanho dos backups do banco crescem com o
+  conteúdo binário dos Vaults. O deploy do servidor precisa aceitar corpos de
+  solicitação de até 50 MiB, além do overhead de HTTP e do banco.
+- Nesta etapa, os dados binários não são comparados por diferenças, comprimidos
+  nem protegidos com criptografia de ponta a ponta. Cada atualização aceita
+  armazena o arquivo completo.
+- O arquivo de dados local do plugin pode crescer enquanto houver operações
+  binárias grandes pendentes na outbox.
+- Uma mudança de extensão entre `.md` e uma extensão não Markdown é representada
+  pela exclusão da identidade antiga e criação de uma nova.

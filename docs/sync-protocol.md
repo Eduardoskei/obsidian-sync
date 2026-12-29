@@ -1,110 +1,127 @@
-# Sync protocol, MVP
+# Protocolo de sincronização do MVP
 
-## Scope
+## Escopo
 
-- One personal owner; multiple revocable devices; one or more private Vaults.
-- All regular Vault files except `.obsidian` and `.trash`, including Markdown
-  notes and binary attachments. Each file has a stable ID independent of its path.
-- REST push/pull; no real-time collaboration or end-to-end encryption.
-- The server is authoritative for accepted versions and change ordering.
+- Um proprietário pessoal, vários dispositivos revogáveis e um ou mais Vaults
+  privados.
+- Todos os arquivos regulares do Vault, exceto `.obsidian` e `.trash`, incluindo
+  notas Markdown e anexos binários. Cada arquivo tem um ID estável, independente
+  do caminho.
+- Envio e busca por REST; sem colaboração em tempo real nem criptografia de
+  ponta a ponta.
+- O servidor é a autoridade das versões aceitas e da ordem das alterações.
 
-## Operation envelope
+## Envelope da operação
 
-Every operation has a globally unique `opId`, the source `deviceId`, a stable
-`noteId`, a kind, and (except create) a `baseVersion`. Create uses version 1 and
-`baseVersion: null`. Markdown updates carry the full text. Binary creates and
-updates carry raw bytes and are limited to 50 MiB. Rename carries a new relative
-path; delete carries no content. Paths are relative to the Vault.
-The API must reject absolute paths, traversal segments, and `.obsidian` paths.
+Cada operação tem um `opId` globalmente único, o `deviceId` de origem, um
+`noteId` estável, um tipo e, exceto na criação, um `baseVersion`. A criação usa
+versão 1 e `baseVersion: null`. Alterações de Markdown levam o texto completo.
+Criações e alterações de arquivos binários levam os bytes brutos e aceitam até
+50 MiB. Renomeações levam um novo caminho relativo; exclusões não levam
+conteúdo. Os caminhos são relativos ao Vault. A API rejeita caminhos absolutos,
+segmentos de travessia e caminhos dentro de `.obsidian` ou `.trash`.
 
-## Push semantics
+## Semântica de envio
 
-1. Authenticate and authorize the device for the Vault.
-2. Look up `(deviceId, opId)`. If found, return the exact stored result.
-3. Lock the Vault's transactional cursor row. This serializes changes within a
-   Vault and prevents a later cursor from becoming visible before an earlier
-   transaction commits.
-4. Compare `baseVersion` with the current note version and make the decision in
+1. Autentique o dispositivo e confirme sua autorização para o Vault.
+2. Procure `(deviceId, opId)`. Se já existir, retorne exatamente o resultado
+   armazenado.
+3. Bloqueie a linha do cursor transacional do Vault. Isso serializa as
+   alterações e impede que um cursor posterior fique visível antes do commit de
+   uma transação anterior.
+4. Compare `baseVersion` com a versão atual do arquivo e tome a decisão em
    `packages/sync-core`.
-5. In the same database transaction, persist the note/tombstone, change record,
-   cursor update, and idempotency result. A manually resolvable conflict also
-   stores its result so a retry cannot repeatedly reopen it.
+5. Na mesma transação do banco, persista o arquivo ou tombstone, o registro da
+   alteração, a atualização do cursor e o resultado idempotente. Um resultado
+   que exija resolução manual também é armazenado para que uma tentativa
+   repetida não reabra o conflito.
 
-Accepted mutations increment the note version. No-op or conflict results do not
-change the canonical note version. Each emitted change receives the next
-per-Vault cursor. Do not use timestamps or an ordinary PostgreSQL sequence as
-the pull ordering guarantee.
+Mutações aceitas incrementam a versão do arquivo. Resultados sem alteração ou
+de conflito não mudam a versão canônica. Cada alteração emitida recebe o
+próximo cursor do Vault. Não use timestamps nem uma sequência PostgreSQL comum
+como garantia de ordem do pull.
 
-## Conflict policy
+## Política de conflitos
 
-- Update at the current version: replace content and increment version.
-- Stale update or update against a tombstone: preserve the submitted content as
-  a new note with a new ID and a deterministic conflict path. Keep the current
-  note (or tombstone) unchanged. Persist the original operation result and the
-  conflict-note change atomically.
-- Current delete: set a tombstone and increment version; retain identity/path.
-- Stale delete: leave the current note unchanged and return
-  `manual-resolution` with the current snapshot.
-- Current rename: update path and increment version.
-- Stale rename or rename against a tombstone: leave the canonical path
-  unchanged and return `manual-resolution` including the attempted path.
-- Repeated delete of an existing tombstone can return `already-deleted`.
-- Duplicate stable note ID on create is rejected; a path collision is a
-  separate conflict case and must preserve content rather than overwrite.
+- Alteração na versão atual: substitua o conteúdo e incremente a versão.
+- Alteração com versão antiga ou contra um tombstone: preserve o conteúdo
+  enviado como um novo arquivo, com novo ID e caminho determinístico. Mantenha
+  inalterado o arquivo atual (ou tombstone). Persista atomicamente o resultado
+  da operação original e a alteração da cópia de conflito.
+- Exclusão na versão atual: grave um tombstone, incremente a versão e mantenha
+  a identidade e o caminho.
+- Exclusão com versão antiga: mantenha o arquivo atual e retorne
+  `manual-resolution` com o snapshot atual.
+- Renomeação na versão atual: atualize o caminho e incremente a versão.
+- Renomeação com versão antiga ou contra um tombstone: mantenha o caminho
+  canônico e retorne `manual-resolution`, incluindo o caminho tentado.
+- A repetição da exclusão de um tombstone existente pode retornar
+  `already-deleted`.
+- Rejeite a criação de um ID estável duplicado. Uma colisão de caminho é um
+  caso separado e deve preservar o conteúdo em vez de sobrescrevê-lo.
 
-## Pull and cursor guarantee
+## Garantia de pull e cursor
 
-A pull request supplies `afterCursor` and a bounded page size. At request start,
-the server captures the Vault's highest committed cursor as `upperBound`, then
-returns ordered changes in `(afterCursor, upperBound]`. The response contains
-`upperBound`, `nextCursor`, changes, and `hasMore`. For a non-empty page,
-`nextCursor` is the last returned event cursor. An empty page advances to the
-captured `upperBound`. New commits after the captured bound are read on a later
-pull. Per-Vault serialized writes ensure a visible cursor cannot hide a lower
-cursor that commits later.
+Uma solicitação de pull informa `afterCursor` e um tamanho de página limitado.
+No início da solicitação, o servidor captura o maior cursor confirmado e visível
+do Vault como `upperBound`, e retorna as alterações ordenadas no intervalo
+`(afterCursor, upperBound]`. A resposta contém `upperBound`, `nextCursor`, as
+alterações e `hasMore`. Em uma página não vazia, `nextCursor` é o cursor do
+último registro. Uma página vazia avança até o `upperBound` capturado. Commits
+posteriores a esse limite serão lidos em um pull futuro. A serialização de
+escritas por Vault garante que um cursor visível não esconda um cursor menor
+que ainda possa ser confirmado depois.
 
-The client persists the returned cursor only after it has applied every change
-through `nextCursor`. Binary change records contain metadata and a content hash;
-the client downloads raw bytes before applying the change and checkpointing the
-cursor. Applying a remote change must be safe to repeat after a crash. Conflict
-copies are ordinary file snapshots with their own stable IDs.
+O cliente só persiste o cursor retornado depois de aplicar todas as alterações
+até `nextCursor`. Registros de alteração binária contêm metadados e hash do
+conteúdo; o cliente baixa os bytes antes de aplicar a alteração e confirmar o
+cursor. A aplicação de alterações remotas deve poder ser repetida com segurança
+após uma falha. Cópias de conflito são snapshots de arquivos comuns, com IDs
+estáveis próprios.
 
-## Local durability and startup
+## Durabilidade local e inicialização
 
-Persist an operation to the local outbox before sending it. Keep it until the
-server returns a durable idempotent result. On startup, scan visible files,
-reconcile them against local file-ID/path/hash state, then pull from the
-persisted cursor. Ignore `.obsidian` and `.trash`. If both sides have untracked
-files on the first sync, show a preview and ask the user to merge or cancel.
-The merge associates exact path-and-hash matches with remote IDs, uploads
-local-only files, downloads remote-only files, and preserves differing content
-at a colliding path as a local conflict copy. The remote version remains at the
-original path. Cancel performs no writes. The plugin must suppress its own
-remote writes from becoming new local operations, while still reconciling after
-a crash between file application and cursor persistence.
+Persista uma operação na outbox local antes de enviá-la. Mantenha-a até o
+servidor retornar um resultado idempotente durável. Ao iniciar, examine os
+arquivos visíveis, reconcilie-os com o estado local de ID, caminho e hash e
+depois faça pull a partir do cursor persistido. Ignore `.obsidian` e `.trash`.
+Se os dois lados tiverem arquivos sem rastreamento no primeiro sync, mostre uma
+prévia e peça à pessoa que escolha mesclar ou cancelar. A mesclagem associa
+arquivos com mesmo caminho e hash aos IDs remotos, envia arquivos que só existem
+localmente, baixa arquivos que só existem remotamente e preserva conteúdo
+diferente em um caminho colidente como cópia de conflito local. A versão remota
+continua no caminho original. Cancelar não faz gravações. O plugin deve impedir
+que suas próprias gravações remotas virem novas operações locais e ainda deve
+reconciliar arquivos após uma falha ocorrida entre aplicar uma mudança e
+persistir o cursor.
 
-The Obsidian plugin starts a sync when the Vault opens and, by default, five
-seconds after a local file is created, modified, renamed, or deleted.
-The setting can be disabled. The plugin does not poll the server periodically;
-remote changes are discovered at startup, during a sync triggered by a local
-change, or when the user starts a sync manually.
+O plugin do Obsidian inicia um sync quando o Vault abre e, por padrão, cinco
+segundos depois da criação, alteração, renomeação ou exclusão de um arquivo
+local. Essa opção pode ser desativada. O plugin não consulta o servidor
+periodicamente: mudanças remotas são encontradas na inicialização, em um sync
+disparado por uma mudança local ou quando a pessoa inicia um sync manualmente.
 
-## Defaults selected for the API milestone
+## Valores padrão escolhidos para a etapa da API
 
-- Conflict paths use `name (conflict from <device> <UTC time> <op suffix>).md`;
-  the server uses UTC time and adds a numeric suffix if that path already
-  exists.
-- Normalize paths to Unicode NFC and `/` separators; reject absolute paths,
-  backslashes, empty, `.` and `..` segments, and any `.obsidian` segment
-  case-insensitively. Path uniqueness is case-sensitive in the MVP.
-- Maximum Markdown body size is 2 MiB UTF-8 and binary file size is 50 MiB;
-  pull defaults to 100 records and caps a page at 250.
-- Pairing codes are random, single-use, and valid for 10 minutes. Device tokens
-  are random, stored only as SHA-256 hashes on the server, and do not expire
-  automatically; revoke a device and pair it again to rotate its credential.
-- An administrative username/password is provisioned once by the server CLI;
-  store its password as a scrypt hash. The public installation page sends those
-  credentials via HTTP Basic to `POST /v1/admin/pairing-codes` on the selected
-  server. The endpoint requires HTTPS remotely, returns the one-time code once,
-  and is available to browser origins through CORS. No admin session is stored.
-- Device token and local sync state are stored in plugin data without encryption.
+- Caminhos de cópia de conflito seguem o formato literal
+  `name (conflict from <device> <UTC time> <op suffix>).md`; o servidor usa hora
+  UTC e acrescenta um sufixo numérico se o caminho já existir. A extensão
+  original do arquivo é mantida.
+- Normalize caminhos para Unicode NFC e separadores `/`. Rejeite caminhos
+  absolutos, barras invertidas, segmentos vazios, `.` e `..` e qualquer
+  segmento `.obsidian` ou `.trash`, sem diferenciar maiúsculas de minúsculas. No
+  MVP, a unicidade de caminho diferencia maiúsculas de minúsculas.
+- O corpo Markdown aceita até 2 MiB em UTF-8; arquivos binários aceitam até
+  50 MiB. O pull retorna 100 registros por padrão e limita cada página a 250.
+- Códigos de pareamento são aleatórios, de uso único e válidos por 10 minutos.
+  Tokens de dispositivo são aleatórios e o servidor guarda somente seus hashes
+  SHA-256. Eles não expiram automaticamente; revogue o dispositivo e faça o
+  pareamento novamente para trocar a credencial.
+- Um nome de usuário e uma senha administrativos são provisionados uma única
+  vez pelo CLI do servidor; a senha é armazenada como hash scrypt. A página
+  pública de instalação envia essas credenciais por HTTP Basic a
+  `POST /v1/admin/pairing-codes` no servidor escolhido. A rota exige HTTPS fora
+  do loopback, retorna o código de uso único uma vez e aceita chamadas da página
+  via CORS. Nenhuma sessão administrativa é armazenada no navegador.
+- O token do dispositivo e o estado de sincronização local ficam nos dados do
+  plugin sem criptografia feita pelo próprio plugin.

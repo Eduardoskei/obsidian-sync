@@ -1,32 +1,33 @@
-# ADR 0004: Guided first-sync merge
+# ADR 0004: Mesclagem guiada no primeiro sync
 
-- **Status:** accepted
-- **Scope:** onboarding when both local and remote Vaults already contain files
+- **Estado:** aceita
+- **Escopo:** onboarding quando os Vaults local e remoto já contêm arquivos
 
-## Context
+## Contexto
 
-The plugin cannot infer stable IDs for files created before pairing. The old
-first-sync guard stopped whenever both sides contained files, requiring users
-to empty one side before starting.
+O plugin não consegue inferir IDs estáveis para arquivos criados antes do
+pareamento. A proteção anterior do primeiro sync parava quando os dois lados
+continham arquivos, exigindo que a pessoa esvaziasse um deles antes de começar.
 
-## Decisions
+## Decisões
 
-1. Before changing either side, show a preview and require the user to choose
-   **Merge Vaults** or **Cancel**.
-2. Cancel makes no local or remote writes.
-3. During merge, files with identical normalized paths, content hashes, and
-   binary/text kinds are associated with the existing remote file ID.
-4. Local-only files are uploaded and remote-only files are downloaded. When
-   both sides have different content at the same path, the remote file keeps
-   that path and the local content is preserved as a server-generated conflict
-   copy.
-5. Equal content at different paths remains as separate files. The merge does
-   not infer identity from content alone.
+1. Antes de alterar qualquer lado, mostrar uma prévia e exigir que a pessoa
+   escolha **Mesclar Vaults** ou **Cancelar**.
+2. Cancelar não grava nada no Vault local nem no remoto.
+3. Durante a mesclagem, associar ao ID remoto existente os arquivos com mesmo
+   caminho normalizado, hash de conteúdo e tipo binário ou texto.
+4. Enviar os arquivos que só existem localmente e baixar os que só existem
+   remotamente. Se o mesmo caminho tiver conteúdos diferentes, manter o arquivo
+   remoto nesse caminho e preservar o conteúdo local como uma cópia de conflito
+   criada pelo servidor.
+5. Manter como arquivos separados conteúdos iguais em caminhos diferentes. A
+   mesclagem não infere identidade apenas pelo conteúdo.
 
-## Consequences
+## Consequências
 
-- The user does not need to empty either Vault before initial sync.
-- A merge may create conflict copies when files differ at the same path; the
-  preview reports how many path collisions were found before the user agrees.
-- The merge uses existing idempotent operations and pull checkpoints, so an
-  interrupted merge can resume without repeating accepted writes.
+- Não é necessário esvaziar um dos Vaults antes do primeiro sync.
+- A mesclagem pode criar cópias de conflito quando os arquivos diferem no mesmo
+  caminho; a prévia mostra a quantidade de colisões antes da confirmação.
+- A mesclagem usa as operações idempotentes e os checkpoints de pull
+  existentes, para que um processo interrompido possa continuar sem repetir
+  gravações já aceitas.

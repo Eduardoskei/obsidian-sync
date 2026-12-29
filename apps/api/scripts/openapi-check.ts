@@ -8,7 +8,8 @@ process.env.DATABASE_URL ??= "postgresql://openapi:openapi@127.0.0.1:1/openapi";
 
 const app = await NestFactory.create(AppModule, { logger: false, bodyParser: false });
 const document = SwaggerModule.createDocument(app, new DocumentBuilder()
-  .setTitle("Obsidian Sync API")
+  .setTitle("API do Obsidian Sync")
+  .setDescription("API auto-hospedada para parear dispositivos e descobrir Vaults pessoais.")
   .setVersion("0.1.0")
   .addBearerAuth({ type: "http", scheme: "bearer", bearerFormat: "opaque" }, "device-token")
   .addBasicAuth({ type: "http", scheme: "basic" }, "pairing-admin")
