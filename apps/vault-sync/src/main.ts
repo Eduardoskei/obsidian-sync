@@ -13,6 +13,13 @@ import type { SyncOperation } from "@obsidian-sync/contracts";
 
 const AUTOMATIC_SYNC_DEBOUNCE_MS = 5_000;
 
+interface LocalRenameEvent {
+  vaultId: string;
+  oldPath: string;
+  newPath: string;
+  folder: boolean;
+}
+
 export default class VaultSyncPlugin extends Plugin {
   settings: PluginSettings = { ...DEFAULT_SETTINGS };
   remoteVaults: RemoteVault[] = [];
@@ -23,6 +30,7 @@ export default class VaultSyncPlugin extends Plugin {
   private settingsWriteTail: Promise<void> = Promise.resolve();
   private retiredSecretIds: string[] = [];
   private renameCaptureTail: Promise<void> = Promise.resolve();
+  private pendingLocalRenames: LocalRenameEvent[] = [];
   private syncInProgress = false;
   private suppressedRemoteRenames = new Set<string>();
   private automaticSyncTimer?: number;
@@ -49,7 +57,16 @@ export default class VaultSyncPlugin extends Plugin {
       }
     });
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
-      const capture = this.renameCaptureTail.then(() => this.captureLocalRename(file as TAbstractFile, String(oldPath)));
+      const rename: LocalRenameEvent = {
+        vaultId: this.settings.vaultId,
+        oldPath: String(oldPath),
+        newPath: file.path,
+        folder: file instanceof TFolder,
+      };
+      this.pendingLocalRenames.push(rename);
+      const capture = this.renameCaptureTail.then(async () => {
+        if (await this.captureLocalRename(rename)) this.removePendingLocalRename(rename);
+      });
       this.renameCaptureTail = capture.catch((error) => {
         new Notice(`Could not queue the note rename: ${errorMessage(error)}`);
       });
@@ -179,6 +196,7 @@ export default class VaultSyncPlugin extends Plugin {
     try {
       try {
         await this.renameCaptureTail;
+        await this.capturePendingLocalRenames();
         await this.createSyncEngine().sync();
       } catch (error) {
         if (!(error instanceof InitialMergeRequiredError)) throw error;
@@ -316,12 +334,23 @@ export default class VaultSyncPlugin extends Plugin {
     }, delay);
   }
 
-  private async captureLocalRename(file: TAbstractFile, oldPath: string): Promise<void> {
-    const key = `${oldPath}\0${file.path}`;
-    if (this.suppressedRemoteRenames.delete(key)) return;
-    const vaultId = this.settings.vaultId;
-    if (!vaultId || isIgnoredPath(oldPath) || isIgnoredPath(file.path)) return;
-    if (file instanceof TFile && isIgnoredPath(file.path)) return;
+  private async capturePendingLocalRenames(): Promise<void> {
+    for (const rename of [...this.pendingLocalRenames]) {
+      await this.captureLocalRename(rename);
+      this.removePendingLocalRename(rename);
+    }
+  }
+
+  private removePendingLocalRename(rename: LocalRenameEvent): void {
+    const index = this.pendingLocalRenames.indexOf(rename);
+    if (index >= 0) this.pendingLocalRenames.splice(index, 1);
+  }
+
+  private async captureLocalRename(rename: LocalRenameEvent): Promise<boolean> {
+    const key = `${rename.oldPath}\0${rename.newPath}`;
+    if (this.suppressedRemoteRenames.delete(key)) return true;
+    const { vaultId, oldPath, newPath } = rename;
+    if (!vaultId || isIgnoredPath(oldPath) || isIgnoredPath(newPath)) return true;
 
     const state = this.syncState.get(vaultId);
     const currentPaths = new Map<string, string>();
@@ -335,16 +364,16 @@ export default class VaultSyncPlugin extends Plugin {
       }
     }
 
-    const folderRename = file instanceof TFolder;
-    const affected = [...currentPaths.entries()].filter(([, path]) => folderRename
+    const affected = [...currentPaths.entries()].filter(([, path]) => rename.folder
       ? path.startsWith(`${oldPath}/`)
       : path === oldPath);
     for (const [noteId, oldNotePath] of affected) {
-      const newNotePath = folderRename
-        ? `${file.path}${oldNotePath.slice(oldPath.length)}`
-        : file.path;
+      const newNotePath = rename.folder
+        ? `${newPath}${oldNotePath.slice(oldPath.length)}`
+        : newPath;
       await this.syncState.recordRename(vaultId, noteId, oldNotePath, newNotePath);
     }
+    return affected.length > 0;
   }
 
   private async renameRemoteFile(file: TFile, newPath: string): Promise<void> {
