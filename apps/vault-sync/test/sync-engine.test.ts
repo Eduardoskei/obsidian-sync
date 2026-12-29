@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { ChangeRecord, NoteOperation, NoteSnapshot } from "@obsidian-sync/contracts";
 import { TFile, TFolder } from "obsidian";
@@ -34,7 +35,7 @@ function change(note: NoteSnapshot): ChangeRecord {
   return { cursor: 1, opId: "op-remote", noteId: note.noteId, kind: "create", note };
 }
 
-function makeHarness(initialFiles: Record<string, string> = {}) {
+function makeHarness(initialFiles: Record<string, string> = {}, allowInitialMerge = false) {
   const files = new Map<string, TFile>();
   const folders = new Map<string, TFolder>();
   const contents = new Map(Object.entries(initialFiles));
@@ -75,7 +76,7 @@ function makeHarness(initialFiles: Record<string, string> = {}) {
   });
   const client = { pullNotes: vi.fn(), pushNote: vi.fn() };
   const store = new SyncStateStore({}, async () => undefined);
-  const engine = new SyncEngine(app, settings, store, client as never, vaultId, vi.fn(), renameRemoteFile as never);
+  const engine = new SyncEngine(app, settings, store, client as never, vaultId, vi.fn(), renameRemoteFile as never, allowInitialMerge);
 
   return { app, files, contents, client, store, engine, renameRemoteFile };
 }
@@ -90,6 +91,68 @@ describe("SyncEngine", () => {
     expect([...harness.contents.entries()]).toEqual([["Local.md", "local content"]]);
     expect(harness.client.pushNote).not.toHaveBeenCalled();
     expect(harness.store.get(vaultId).cursor).toBe(0);
+  });
+
+  it("links matching path-and-hash files during an explicitly accepted initial merge", async () => {
+    const content = "same content on both sides";
+    const remote = change(noteSnapshot({
+      path: "Ideas/Sync.md",
+      content,
+      contentHash: createHash("sha256").update(content, "utf8").digest("hex"),
+    }));
+    const harness = makeHarness({ "Ideas/Sync.md": content }, true);
+    harness.client.pullNotes.mockResolvedValue({ upperBound: 1, nextCursor: 1, changes: [remote], hasMore: false });
+
+    await harness.engine.sync();
+
+    expect(harness.client.pushNote).not.toHaveBeenCalled();
+    expect(harness.store.get(vaultId).notes[remote.noteId]).toMatchObject({
+      noteId: remote.noteId,
+      path: remote.note.path,
+      contentHash: remote.note.contentHash,
+      isBinary: false,
+    });
+    expect(harness.contents.get(remote.note.path)).toBe(content);
+    expect(harness.store.get(vaultId).cursor).toBe(1);
+  });
+
+  it("preserves local content as a conflict copy when merged paths differ in content", async () => {
+    const localContent = "local version";
+    const remoteContent = "remote version";
+    const remote = noteSnapshot({
+      path: "Ideas/Sync.md",
+      content: remoteContent,
+      contentHash: createHash("sha256").update(remoteContent, "utf8").digest("hex"),
+    });
+    const remoteChange = change(remote);
+    const conflictNote = noteSnapshot({
+      noteId: "conflict-note",
+      path: "Ideas/Sync (conflict copy).md",
+      content: localContent,
+      contentHash: createHash("sha256").update(localContent, "utf8").digest("hex"),
+    });
+    const harness = makeHarness({ [remote.path]: localContent }, true);
+    let localOperationId = "";
+    harness.client.pullNotes
+      .mockResolvedValueOnce({ upperBound: 1, nextCursor: 1, changes: [remoteChange], hasMore: false })
+      .mockImplementationOnce(async () => ({
+        upperBound: 2,
+        nextCursor: 2,
+        changes: [remoteChange, { cursor: 2, opId: localOperationId, noteId: conflictNote.noteId, kind: "conflict-copy", note: conflictNote }],
+        hasMore: false,
+      }));
+    harness.client.pushNote.mockImplementation(async (_targetVault, _token, operation) => {
+      localOperationId = operation.opId;
+      return { status: "conflict-preserved", note: remote, conflictNoteId: conflictNote.noteId };
+    });
+
+    await harness.engine.sync();
+
+    expect(harness.client.pushNote).toHaveBeenCalledOnce();
+    expect(harness.contents.get(remote.path)).toBe(remoteContent);
+    expect(harness.contents.get(conflictNote.path)).toBe(localContent);
+    expect(harness.store.get(vaultId).outbox).toHaveLength(0);
+    expect(harness.store.get(vaultId).cursor).toBe(2);
   });
 
   it("applies remote changes before checkpointing their cursor", async () => {
