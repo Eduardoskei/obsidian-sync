@@ -3,7 +3,7 @@
   "name": "Vault Sync",
   "version": "0.1.0",
   "minAppVersion": "1.13.0",
-  "description": "Synchronize Markdown notes and attachments with a self-hosted server.",
+  "description": "Sincroniza notas Markdown e anexos com um servidor próprio.",
   "author": "Obsidian Sync Project",
   "isDesktopOnly": false
 }

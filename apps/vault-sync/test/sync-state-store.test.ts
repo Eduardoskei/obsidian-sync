@@ -52,7 +52,7 @@ describe("SyncStateStore", () => {
     await store.enqueue("vault-1", createOperation());
 
     await expect(store.enqueue("vault-1", createOperation({ content: "different" })))
-      .rejects.toThrow("already queued with different content");
+      .rejects.toThrow("já está na fila com outro conteúdo");
     expect(store.get("vault-1").outbox[0]?.content).toBe("local content");
   });
 
@@ -77,8 +77,8 @@ describe("SyncStateStore", () => {
 
     expect(store.get("vault-1").cursor).toBe(12);
     expect(store.get("vault-2").cursor).toBe(3);
-    await expect(store.checkpointPull("vault-1", 11, [])).rejects.toThrow("cannot move backwards");
-    await expect(store.checkpointPull("vault-1", Number.MAX_SAFE_INTEGER + 1, [])).rejects.toThrow("safe integer");
+    await expect(store.checkpointPull("vault-1", 11, [])).rejects.toThrow("não pode retroceder");
+    await expect(store.checkpointPull("vault-1", Number.MAX_SAFE_INTEGER + 1, [])).rejects.toThrow("número inteiro seguro");
     expect(store.get("vault-1").cursor).toBe(12);
   });
 

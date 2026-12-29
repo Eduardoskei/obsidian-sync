@@ -43,6 +43,6 @@ describe("encrypted plugin storage", () => {
     expect(saved.encryptedSyncState).toBeDefined();
 
     secrets.values.delete(saved.encryptedSyncState!.keyId);
-    await expect(restorePluginSettings(secrets, saved, { ...DEFAULT_SETTINGS })).rejects.toThrow("key is unavailable");
+    await expect(restorePluginSettings(secrets, saved, { ...DEFAULT_SETTINGS })).rejects.toThrow("chave do estado de sincronização cifrado não está disponível");
   });
 });

@@ -16,27 +16,27 @@ export class InitialMergeModal extends Modal {
   }
 
   onOpen(): void {
-    this.setTitle("Merge existing Vaults?");
+    this.setTitle("Mesclar Vaults existentes?");
     this.contentEl.empty();
     this.contentEl.createEl("p", {
-      text: "This local Vault and the remote Vault both contain files. Merge adds files from each side and preserves different versions when paths collide.",
+      text: "Este Vault local e o Vault remoto já contêm arquivos. A mesclagem reúne os arquivos dos dois lados e preserva versões diferentes quando os caminhos coincidem.",
     });
 
-    new Setting(this.contentEl).setName("Local files").setDesc(String(this.summary.localFiles));
-    new Setting(this.contentEl).setName("Remote files").setDesc(String(this.summary.remoteFiles));
-    new Setting(this.contentEl).setName("Same path and content").setDesc(`${this.summary.identicalFiles} will be linked without creating duplicates.`);
-    new Setting(this.contentEl).setName("Different content at the same path").setDesc(
-      `${this.summary.pathConflicts} collision${this.summary.pathConflicts === 1 ? "" : "s"}. The remote file keeps its path; each local file is preserved as a conflict copy.`,
+    new Setting(this.contentEl).setName("Arquivos locais").setDesc(String(this.summary.localFiles));
+    new Setting(this.contentEl).setName("Arquivos remotos").setDesc(String(this.summary.remoteFiles));
+    new Setting(this.contentEl).setName("Mesmo caminho e conteúdo").setDesc(`${this.summary.identicalFiles} serão associados sem criar duplicatas.`);
+    new Setting(this.contentEl).setName("Conteúdos diferentes no mesmo caminho").setDesc(
+      `${this.summary.pathConflicts} ${this.summary.pathConflicts === 1 ? "conflito" : "conflitos"}. O arquivo remoto mantém o caminho; cada arquivo local é preservado como cópia de conflito.`,
     );
-    new Setting(this.contentEl).setName("Only on this device").setDesc(String(this.summary.localOnlyFiles));
-    new Setting(this.contentEl).setName("Only on the server").setDesc(String(this.summary.remoteOnlyFiles));
+    new Setting(this.contentEl).setName("Somente neste dispositivo").setDesc(String(this.summary.localOnlyFiles));
+    new Setting(this.contentEl).setName("Somente no servidor").setDesc(String(this.summary.remoteOnlyFiles));
     this.contentEl.createEl("p", {
-      text: "Cancel leaves both Vaults unchanged so you can review them before merging.",
+      text: "Cancelar mantém os dois Vaults inalterados para que você possa revisá-los antes da mesclagem.",
     });
 
     new Setting(this.contentEl)
-      .addButton((button) => button.setButtonText("Cancel").onClick(() => this.finish("cancel")))
-      .addButton((button) => button.setButtonText("Merge Vaults").setCta().onClick(() => this.finish("merge")));
+      .addButton((button) => button.setButtonText("Cancelar").onClick(() => this.finish("cancel")))
+      .addButton((button) => button.setButtonText("Mesclar Vaults").setCta().onClick(() => this.finish("merge")));
   }
 
   onClose(): void {

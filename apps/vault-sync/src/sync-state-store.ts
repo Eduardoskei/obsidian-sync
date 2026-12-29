@@ -46,7 +46,7 @@ export class SyncStateStore {
       const duplicate = current.outbox.find((item) => item.opId === operation.opId);
       if (duplicate) {
         if (!sameOperation(duplicate, operation)) {
-          throw new Error(`Operation ID ${operation.opId} is already queued with different content.`);
+          throw new Error(`O ID da operação ${operation.opId} já está na fila com outro conteúdo.`);
         }
         return states;
       }
@@ -135,7 +135,7 @@ export class SyncStateStore {
     return this.transact((states) => {
       const current = states[vaultId] ?? createEmptyVaultSyncState();
       const conflict = current.manualResolutions?.[opId];
-      if (!conflict) throw new Error("The manual conflict is no longer pending.");
+      if (!conflict) throw new Error("Este conflito não está mais pendente.");
       const manualResolutions = { ...(current.manualResolutions ?? {}) };
       delete manualResolutions[opId];
       const pendingRenames = { ...(current.pendingRenames ?? {}) };
@@ -157,12 +157,12 @@ export class SyncStateStore {
     return this.transact((states) => {
       const current = states[vaultId] ?? createEmptyVaultSyncState();
       const conflict = current.manualResolutions?.[opId];
-      if (!conflict) throw new Error("The manual conflict is no longer pending.");
+      if (!conflict) throw new Error("Este conflito não está mais pendente.");
       const manualResolutions = { ...(current.manualResolutions ?? {}) };
       delete manualResolutions[opId];
       const outbox = current.outbox.filter((operation) => operation.opId !== opId);
       const duplicate = outbox.find((operation) => operation.opId === replacement.opId);
-      if (duplicate && !sameOperation(duplicate, replacement)) throw new Error("The replacement operation ID is already used.");
+      if (duplicate && !sameOperation(duplicate, replacement)) throw new Error("O ID da operação substituta já está em uso.");
       const pendingRenames = { ...(current.pendingRenames ?? {}) };
       if (replacement.kind === "create" || replacement.noteId !== conflict.operation.noteId) {
         delete pendingRenames[conflict.operation.noteId];
@@ -231,7 +231,7 @@ export class SyncStateStore {
     return this.transact((states) => {
       const current = states[vaultId] ?? createEmptyVaultSyncState();
       if (!Number.isSafeInteger(cursor) || cursor < current.cursor) {
-        throw new Error("The pull cursor must be a safe integer and cannot move backwards.");
+        throw new Error("O cursor recebido deve ser um número inteiro seguro e não pode retroceder.");
       }
       const nextNotes = { ...current.notes };
       const pendingRenames = { ...(current.pendingRenames ?? {}) };

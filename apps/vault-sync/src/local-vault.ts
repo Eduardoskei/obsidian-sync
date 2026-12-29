@@ -40,9 +40,9 @@ export class LocalVault {
 
   async readBinaryPayload(note: LocalNote): Promise<string> {
     const file = this.app.vault.getAbstractFileByPath(note.path);
-    if (!(file instanceof TFile)) throw new Error(`The local file “${note.path}” disappeared before it could be queued.`);
+    if (!(file instanceof TFile)) throw new Error(`O arquivo local “${note.path}” desapareceu antes de ser colocado na fila.`);
     const bytes = await this.app.vault.readBinary(file);
-    if (await hashBytes(bytes) !== note.contentHash) throw new Error(`The local file “${note.path}” changed while sync was preparing it; run Sync now again.`);
+    if (await hashBytes(bytes) !== note.contentHash) throw new Error(`O arquivo local “${note.path}” mudou durante a preparação da sincronização; tente sincronizar novamente.`);
     return arrayBufferToBase64(bytes);
   }
 
@@ -54,7 +54,7 @@ export class LocalVault {
   assertInventoryUnchanged(before: LocalNote[], after: LocalNote[]): void {
     const signature = (notes: LocalNote[]) => notes.map((note) => `${note.path}\0${note.contentHash}`).join("\n");
     if (signature(before) !== signature(after)) {
-      throw new Error("The local Vault changed while sync was running. No remote changes were applied; run Sync now again.");
+      throw new Error("O Vault local mudou durante a sincronização. Nenhuma alteração remota foi aplicada; tente sincronizar novamente.");
     }
   }
 
@@ -69,22 +69,22 @@ export class LocalVault {
       await this.writeBinarySnapshot(snapshot, expectedCurrentHash, known, allowMissingKnown, forceOverwrite);
       return;
     }
-    if (isIgnoredPath(snapshot.path)) throw new Error(`The server returned an ignored Vault path: ${snapshot.path}.`);
+    if (isIgnoredPath(snapshot.path)) throw new Error(`O servidor retornou um caminho ignorado do Vault: ${snapshot.path}.`);
 
     if (snapshot.deleted || snapshot.content === null) {
       const deletePath = known?.path ?? snapshot.path;
       const existing = this.app.vault.getAbstractFileByPath(deletePath);
       if (!existing) return;
-      if (!(existing instanceof TFile)) throw new Error(`A folder exists at deleted note path “${deletePath}”.`);
+      if (!(existing instanceof TFile)) throw new Error(`Há uma pasta no caminho do arquivo excluído “${deletePath}”.`);
       const currentHash = await hashContent(await this.app.vault.cachedRead(existing));
       if (!forceOverwrite && expectedCurrentHash && currentHash !== expectedCurrentHash) {
-        throw new Error(`The local note “${deletePath}” changed while syncing; it was left untouched.`);
+        throw new Error(`O arquivo local “${deletePath}” mudou durante a sincronização e permaneceu inalterado.`);
       }
       if (!forceOverwrite && !expectedCurrentHash && known && currentHash !== known.contentHash) {
-        throw new Error(`The local note “${deletePath}” has unpushed edits; it was left untouched.`);
+        throw new Error(`O arquivo local “${deletePath}” tem alterações ainda não enviadas e permaneceu inalterado.`);
       }
       if (!forceOverwrite && !expectedCurrentHash && !known) {
-        throw new Error(`An untracked local note exists at deleted path “${deletePath}”; it was left untouched.`);
+        throw new Error(`Há um arquivo local não rastreado no caminho excluído “${deletePath}”; ele permaneceu inalterado.`);
       }
       await this.app.vault.trash(existing, true);
       return;
@@ -94,7 +94,7 @@ export class LocalVault {
     if (known && known.path !== snapshot.path) {
       const oldFile = this.app.vault.getAbstractFileByPath(known.path);
       const destination = this.app.vault.getAbstractFileByPath(snapshot.path);
-      if (destination instanceof TFolder) throw new Error(`A folder already exists at note path “${snapshot.path}”.`);
+      if (destination instanceof TFolder) throw new Error(`Já existe uma pasta no caminho do arquivo “${snapshot.path}”.`);
       if (destination instanceof TFile) {
         const destinationHash = await hashContent(await this.app.vault.cachedRead(destination));
         if (!oldFile && destinationHash === targetHash) return;
@@ -106,42 +106,42 @@ export class LocalVault {
           await this.app.vault.modify(destination, snapshot.content);
           return;
         }
-        throw new Error(`A local file already exists at renamed note path “${snapshot.path}”; it was left untouched.`);
+        throw new Error(`Já existe um arquivo local no caminho de destino “${snapshot.path}”; ele permaneceu inalterado.`);
       }
       if (oldFile instanceof TFile) {
         const oldHash = await hashContent(await this.app.vault.cachedRead(oldFile));
         if (!forceOverwrite && expectedCurrentHash && oldHash !== expectedCurrentHash) {
-          throw new Error(`The local note “${known.path}” changed while syncing; it was left untouched.`);
+          throw new Error(`O arquivo local “${known.path}” mudou durante a sincronização e permaneceu inalterado.`);
         }
         if (!forceOverwrite && !expectedCurrentHash && oldHash !== known.contentHash) {
-          throw new Error(`The local note “${known.path}” has unpushed edits; it was left untouched.`);
+          throw new Error(`O arquivo local “${known.path}” tem alterações ainda não enviadas e permaneceu inalterado.`);
         }
         await this.ensureParentFolder(snapshot.path);
         await this.renameRemoteFile(oldFile, snapshot.path);
       } else if (!oldFile && !forceOverwrite) {
-        throw new Error(`The local note “${known.path}” disappeared while its remote path changed; it was left untouched.`);
+        throw new Error(`O arquivo local “${known.path}” desapareceu durante a alteração do caminho remoto e permaneceu inalterado.`);
       }
     }
 
     const existing = this.app.vault.getAbstractFileByPath(snapshot.path);
-    if (existing instanceof TFolder) throw new Error(`A folder already exists at note path “${snapshot.path}”.`);
+    if (existing instanceof TFolder) throw new Error(`Já existe uma pasta no caminho do arquivo “${snapshot.path}”.`);
     if (existing instanceof TFile) {
       const currentContent = await this.app.vault.cachedRead(existing);
       const currentHash = await hashContent(currentContent);
       if (currentHash === targetHash) return;
       if (!forceOverwrite && expectedCurrentHash && currentHash !== expectedCurrentHash) {
-        throw new Error(`The local note “${snapshot.path}” changed while syncing; it was left untouched.`);
+        throw new Error(`O arquivo local “${snapshot.path}” mudou durante a sincronização e permaneceu inalterado.`);
       }
       if (!forceOverwrite && !expectedCurrentHash && known && currentHash !== known.contentHash) {
-        throw new Error(`The local note “${snapshot.path}” has unpushed edits; it was left untouched.`);
+        throw new Error(`O arquivo local “${snapshot.path}” tem alterações ainda não enviadas e permaneceu inalterado.`);
       }
       if (!forceOverwrite && !expectedCurrentHash && !known) {
-        throw new Error(`An untracked local note already exists at “${snapshot.path}”; it was left untouched.`);
+        throw new Error(`Já existe um arquivo local não rastreado em “${snapshot.path}”; ele permaneceu inalterado.`);
       }
       await this.app.vault.modify(existing, snapshot.content);
       return;
     }
-    if (known && !allowMissingKnown) throw new Error(`The tracked local note “${known.path}” is missing; it was not recreated automatically.`);
+    if (known && !allowMissingKnown) throw new Error(`O arquivo local rastreado “${known.path}” não existe e não foi recriado automaticamente.`);
     await this.ensureParentFolder(snapshot.path);
     await this.app.vault.create(snapshot.path, snapshot.content);
   }
@@ -158,55 +158,55 @@ export class LocalVault {
       const deletePath = known?.path ?? snapshot.path;
       const existing = this.app.vault.getAbstractFileByPath(deletePath);
       if (!existing) return;
-      if (!(existing instanceof TFile)) throw new Error(`A folder exists at deleted file path “${deletePath}”.`);
+      if (!(existing instanceof TFile)) throw new Error(`Há uma pasta no caminho do arquivo excluído “${deletePath}”.`);
       const currentHash = await hashFile(this.app, existing);
-      if (!forceOverwrite && expectedCurrentHash && currentHash !== expectedCurrentHash) throw new Error(`The local file “${deletePath}” changed while syncing; it was left untouched.`);
-      if (!forceOverwrite && !expectedCurrentHash && known && currentHash !== known.contentHash) throw new Error(`The local file “${deletePath}” has unpushed edits; it was left untouched.`);
-      if (!forceOverwrite && !expectedCurrentHash && !known) throw new Error(`An untracked local file exists at deleted path “${deletePath}”; it was left untouched.`);
+      if (!forceOverwrite && expectedCurrentHash && currentHash !== expectedCurrentHash) throw new Error(`O arquivo local “${deletePath}” mudou durante a sincronização e permaneceu inalterado.`);
+      if (!forceOverwrite && !expectedCurrentHash && known && currentHash !== known.contentHash) throw new Error(`O arquivo local “${deletePath}” tem alterações ainda não enviadas e permaneceu inalterado.`);
+      if (!forceOverwrite && !expectedCurrentHash && !known) throw new Error(`Há um arquivo local não rastreado no caminho excluído “${deletePath}”; ele permaneceu inalterado.`);
       await this.app.vault.trash(existing, true);
       return;
     }
 
     const bytes = await this.client.downloadBinary(this.vaultId, snapshot.noteId, snapshot.version, this.settings.deviceToken);
     const targetHash = snapshot.contentHash ?? await hashBytes(bytes);
-    if (await hashBytes(bytes) !== targetHash) throw new Error(`The downloaded file “${snapshot.path}” did not match its server hash; the cursor was not advanced.`);
+    if (await hashBytes(bytes) !== targetHash) throw new Error(`O arquivo baixado “${snapshot.path}” não corresponde ao hash do servidor; o cursor não avançou.`);
     if (known && known.path !== snapshot.path) {
       const oldFile = this.app.vault.getAbstractFileByPath(known.path);
       const destination = this.app.vault.getAbstractFileByPath(snapshot.path);
-      if (destination instanceof TFolder) throw new Error(`A folder already exists at file path “${snapshot.path}”.`);
+      if (destination instanceof TFolder) throw new Error(`Já existe uma pasta no caminho do arquivo “${snapshot.path}”.`);
       if (destination instanceof TFile) {
         if (await hashFile(this.app, destination) === targetHash) {
           if (oldFile instanceof TFile && oldFile.path !== destination.path) await this.app.vault.trash(oldFile, true);
           return;
         }
-        if (!forceOverwrite) throw new Error(`A local file already exists at renamed file path “${snapshot.path}”; it was left untouched.`);
+        if (!forceOverwrite) throw new Error(`Já existe um arquivo local no caminho de destino “${snapshot.path}”; ele permaneceu inalterado.`);
         await this.app.vault.modifyBinary(destination, bytes);
         if (oldFile instanceof TFile && oldFile.path !== destination.path) await this.app.vault.trash(oldFile, true);
         return;
       }
       if (oldFile instanceof TFile) {
         const oldHash = await hashFile(this.app, oldFile);
-        if (!forceOverwrite && expectedCurrentHash && oldHash !== expectedCurrentHash) throw new Error(`The local file “${known.path}” changed while syncing; it was left untouched.`);
-        if (!forceOverwrite && !expectedCurrentHash && oldHash !== known.contentHash) throw new Error(`The local file “${known.path}” has unpushed edits; it was left untouched.`);
+        if (!forceOverwrite && expectedCurrentHash && oldHash !== expectedCurrentHash) throw new Error(`O arquivo local “${known.path}” mudou durante a sincronização e permaneceu inalterado.`);
+        if (!forceOverwrite && !expectedCurrentHash && oldHash !== known.contentHash) throw new Error(`O arquivo local “${known.path}” tem alterações ainda não enviadas e permaneceu inalterado.`);
         await this.ensureParentFolder(snapshot.path);
         await this.renameRemoteFile(oldFile, snapshot.path);
       } else if (!forceOverwrite && !allowMissingKnown) {
-        throw new Error(`The tracked local file “${known.path}” is missing; it was left untouched.`);
+        throw new Error(`O arquivo local rastreado “${known.path}” não existe e permaneceu inalterado.`);
       }
     }
 
     const existing = this.app.vault.getAbstractFileByPath(snapshot.path);
-    if (existing instanceof TFolder) throw new Error(`A folder already exists at file path “${snapshot.path}”.`);
+    if (existing instanceof TFolder) throw new Error(`Já existe uma pasta no caminho do arquivo “${snapshot.path}”.`);
     if (existing instanceof TFile) {
       const currentHash = await hashFile(this.app, existing);
       if (currentHash === targetHash) return;
-      if (!forceOverwrite && expectedCurrentHash && currentHash !== expectedCurrentHash) throw new Error(`The local file “${snapshot.path}” changed while syncing; it was left untouched.`);
-      if (!forceOverwrite && !expectedCurrentHash && known && currentHash !== known.contentHash) throw new Error(`The local file “${snapshot.path}” has unpushed edits; it was left untouched.`);
-      if (!forceOverwrite && !expectedCurrentHash && !known) throw new Error(`An untracked local file already exists at “${snapshot.path}”; it was left untouched.`);
+      if (!forceOverwrite && expectedCurrentHash && currentHash !== expectedCurrentHash) throw new Error(`O arquivo local “${snapshot.path}” mudou durante a sincronização e permaneceu inalterado.`);
+      if (!forceOverwrite && !expectedCurrentHash && known && currentHash !== known.contentHash) throw new Error(`O arquivo local “${snapshot.path}” tem alterações ainda não enviadas e permaneceu inalterado.`);
+      if (!forceOverwrite && !expectedCurrentHash && !known) throw new Error(`Já existe um arquivo local não rastreado em “${snapshot.path}”; ele permaneceu inalterado.`);
       await this.app.vault.modifyBinary(existing, bytes);
       return;
     }
-    if (known && !allowMissingKnown) throw new Error(`The tracked local file “${known.path}” is missing; it was not recreated automatically.`);
+    if (known && !allowMissingKnown) throw new Error(`O arquivo local rastreado “${known.path}” não existe e não foi recriado automaticamente.`);
     await this.ensureParentFolder(snapshot.path);
     await this.app.vault.createBinary(snapshot.path, bytes);
   }
@@ -219,7 +219,7 @@ export class LocalVault {
       parent = parent ? `${parent}/${segment}` : segment;
       const existing = this.app.vault.getAbstractFileByPath(parent);
       if (existing instanceof TFolder) continue;
-      if (existing) throw new Error(`A file already exists where folder “${parent}” is required.`);
+      if (existing) throw new Error(`Já existe um arquivo onde a pasta “${parent}” deveria ser criada.`);
       await this.app.vault.createFolder(parent);
     }
   }
@@ -244,7 +244,7 @@ export function validateLocalPath(path: string, isBinary = false): void {
     || new TextEncoder().encode(path).length > 1024
     || segments.some((segment) => !segment || segment === "." || segment === ".." || [".obsidian", ".trash"].includes(segment.toLowerCase()))
   ) {
-    throw new Error(`The local note path “${path}” is not supported by the sync API.`);
+    throw new Error(`O caminho local “${path}” não é compatível com a API de sincronização.`);
   }
 }
 
