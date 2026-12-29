@@ -118,7 +118,7 @@ describe("SyncApiClient", () => {
 describe("normalizeServerUrl", () => {
   it("requires HTTPS for private LAN addresses in production builds", () => {
     expect(ALLOW_PRIVATE_LAN_HTTP).toBe(false);
-    expect(() => normalizeServerUrl("http://10.0.1.111:3000")).toThrow("Use HTTPS for remote servers");
+    expect(() => normalizeServerUrl("http://10.0.1.111:3000")).toThrow("Use HTTPS em servidores remotos");
     expect(normalizeServerUrl("http://127.0.0.1:3000")).toBe("http://127.0.0.1:3000");
   });
 
@@ -129,14 +129,14 @@ describe("normalizeServerUrl", () => {
   });
 
   it("still rejects public and hostname HTTP endpoints in development mode", () => {
-    expect(() => normalizeServerUrl("http://8.8.8.8:3000", true)).toThrow("Use HTTPS for remote servers");
-    expect(() => normalizeServerUrl("http://sync.example.com", true)).toThrow("Use HTTPS for remote servers");
+    expect(() => normalizeServerUrl("http://8.8.8.8:3000", true)).toThrow("Use HTTPS em servidores remotos");
+    expect(() => normalizeServerUrl("http://sync.example.com", true)).toThrow("Use HTTPS em servidores remotos");
   });
 
   it("rejects unsupported schemes, credentials, query strings, and fragments", () => {
-    expect(() => normalizeServerUrl("ftp://sync.example.com")).toThrow("HTTP or HTTPS");
-    expect(() => normalizeServerUrl("https://user:pass@sync.example.com")).toThrow("cannot include credentials");
-    expect(() => normalizeServerUrl("https://sync.example.com?tenant=one")).toThrow("cannot include credentials");
-    expect(() => normalizeServerUrl("https://sync.example.com/#docs")).toThrow("cannot include credentials");
+    expect(() => normalizeServerUrl("ftp://sync.example.com")).toThrow("deve usar HTTP ou HTTPS");
+    expect(() => normalizeServerUrl("https://user:pass@sync.example.com")).toThrow("não pode incluir credenciais");
+    expect(() => normalizeServerUrl("https://sync.example.com?tenant=one")).toThrow("não pode incluir credenciais");
+    expect(() => normalizeServerUrl("https://sync.example.com/#docs")).toThrow("não pode incluir credenciais");
   });
 });

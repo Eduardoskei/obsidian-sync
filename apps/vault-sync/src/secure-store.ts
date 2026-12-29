@@ -23,22 +23,22 @@ export async function restorePluginSettings(
 
   if (settings.deviceTokenSecretId) {
     const token = secretStorage.getSecret(settings.deviceTokenSecretId);
-    if (!token) throw new Error("The device token is unavailable in Obsidian SecretStorage.");
+    if (!token) throw new Error("O token do dispositivo não está disponível no armazenamento seguro do Obsidian.");
     settings.deviceToken = token;
   }
   if (settings.refreshTokenSecretId) {
     const token = secretStorage.getSecret(settings.refreshTokenSecretId);
-    if (!token) throw new Error("The refresh token is unavailable in Obsidian SecretStorage.");
+    if (!token) throw new Error("O token de renovação não está disponível no armazenamento seguro do Obsidian.");
     settings.refreshToken = token;
   }
 
   if (stored?.encryptedSyncState) {
     settings.secureStateKeyId = stored.encryptedSyncState.keyId;
     const encodedKey = secretStorage.getSecret(stored.encryptedSyncState.keyId);
-    if (!encodedKey) throw new Error("The encrypted sync state key is unavailable in Obsidian SecretStorage.");
+    if (!encodedKey) throw new Error("A chave do estado de sincronização cifrado não está disponível no armazenamento seguro do Obsidian.");
     settings.syncStates = await decryptState(stored.encryptedSyncState, encodedKey);
   } else {
-    if (settings.secureStateKeyId) throw new Error("The encrypted sync state envelope is missing from plugin data.");
+    if (settings.secureStateKeyId) throw new Error("O envelope cifrado do estado de sincronização não está nos dados do plugin.");
     settings.syncStates ??= {};
   }
 
@@ -65,7 +65,7 @@ export async function protectPluginSettings(secretStorage: SecretStorageLike, se
     settings.secureStateKeyId = keyId;
   }
   const key = secretStorage.getSecret(keyId);
-  if (!key) throw new Error("The encrypted sync state key is unavailable in Obsidian SecretStorage.");
+  if (!key) throw new Error("A chave do estado de sincronização cifrado não está disponível no armazenamento seguro do Obsidian.");
   const encryptedSyncState = await encryptState(settings.syncStates, keyId, key);
 
   const { deviceToken, refreshToken, syncStates, encryptedSyncState: _encryptedSyncState, ...publicSettings } = settings as PluginSettings & { encryptedSyncState?: EncryptedState };
@@ -85,7 +85,7 @@ async function decryptState(encrypted: EncryptedState, encodedKey: string): Prom
     const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: toArrayBuffer(base64ToBytes(encrypted.iv)) }, key, toArrayBuffer(base64ToBytes(encrypted.ciphertext)));
     return JSON.parse(new TextDecoder().decode(plaintext)) as VaultSyncStates;
   } catch {
-    throw new Error("The saved sync state could not be decrypted. Its key or encrypted data may be damaged.");
+    throw new Error("Não foi possível decifrar o estado de sincronização salvo. A chave ou os dados cifrados podem estar danificados.");
   }
 }
 

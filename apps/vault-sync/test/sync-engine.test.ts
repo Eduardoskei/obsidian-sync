@@ -87,7 +87,7 @@ describe("SyncEngine", () => {
     const harness = makeHarness({ "Local.md": "local content" });
     harness.client.pullNotes.mockResolvedValueOnce({ upperBound: 1, nextCursor: 1, changes: [remote], hasMore: false });
 
-    await expect(harness.engine.sync()).rejects.toThrow("Both this local Vault and the remote Vault already contain notes");
+    await expect(harness.engine.sync()).rejects.toThrow("Este Vault local e o Vault remoto já contêm arquivos");
     expect([...harness.contents.entries()]).toEqual([["Local.md", "local content"]]);
     expect(harness.client.pushNote).not.toHaveBeenCalled();
     expect(harness.store.get(vaultId).cursor).toBe(0);
@@ -219,7 +219,7 @@ describe("SyncEngine", () => {
     harness.client.pullNotes.mockResolvedValue({ upperBound: 1, nextCursor: 1, changes: [], hasMore: false });
 
     await expect(harness.engine.sync()).rejects.toThrow(
-      "tracked file(s) “desktop.md” are missing while untracked file(s) “Validação/desktop.md” exist",
+      "arquivos rastreados “desktop.md” não existem, enquanto os arquivos não rastreados “Validação/desktop.md” existem",
     );
     expect(harness.client.pushNote).not.toHaveBeenCalled();
   });
@@ -233,7 +233,7 @@ describe("SyncEngine", () => {
 
     const first = harness.engine.sync();
     await Promise.resolve();
-    await expect(harness.engine.sync()).rejects.toThrow("A sync is already running");
+    await expect(harness.engine.sync()).rejects.toThrow("Já há uma sincronização em andamento");
     release();
     await first;
   });

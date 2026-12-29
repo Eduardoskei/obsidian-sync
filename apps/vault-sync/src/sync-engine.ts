@@ -23,7 +23,7 @@ export interface InitialMergeSummary {
 
 export class InitialMergeRequiredError extends Error {
   constructor(readonly summary: InitialMergeSummary) {
-    super("Both this local Vault and the remote Vault already contain notes. Choose whether to merge them or cancel.");
+    super("Este Vault local e o Vault remoto já contêm arquivos. Escolha mesclar os dois ou cancelar.");
     this.name = "InitialMergeRequiredError";
   }
 }
@@ -48,7 +48,7 @@ export class SyncEngine {
   }
 
   async sync(): Promise<void> {
-    if (this.running) throw new Error("A sync is already running.");
+    if (this.running) throw new Error("Já há uma sincronização em andamento.");
     this.running = true;
     try {
       await this.syncOnce();
@@ -60,7 +60,7 @@ export class SyncEngine {
   private async syncOnce(): Promise<void> {
     const deviceId = this.settings.deviceId;
     const deviceToken = this.settings.deviceToken;
-    if (!deviceId || !deviceToken) throw new Error("Pair this device before syncing notes.");
+    if (!deviceId || !deviceToken) throw new Error("Pareie este dispositivo antes de sincronizar arquivos.");
 
     let state = this.stateStore.get(this.vaultId);
     const localNotes = await this.localVault.readLocalNotes();
@@ -114,7 +114,7 @@ export class SyncEngine {
       if (!localPaths.has(rename.newPath)) continue;
       const note = state.notes[noteId];
       if (Object.values(state.pendingConflicts).some((conflict) => conflict.canonicalNote.noteId === noteId)) continue;
-      if (!note || note.deleted) throw new Error(`The renamed note for “${rename.newPath}” is no longer available in sync state.`);
+      if (!note || note.deleted) throw new Error(`O arquivo renomeado “${rename.newPath}” não está mais disponível no estado de sincronização.`);
       if (Boolean(note.isBinary) !== isBinaryPath(rename.newPath)) {
         await this.pushOperation({
           opId: crypto.randomUUID(), deviceId, noteId, kind: "delete", baseVersion: note.version,
@@ -147,7 +147,7 @@ export class SyncEngine {
       } else if (tracked.contentHash !== local.contentHash) {
         if (pendingNoteIds.has(tracked.noteId) || pendingConflictNoteIds.has(tracked.noteId)) continue;
         if (renamedNoteId && tracked.path !== local.path) {
-          throw new Error(`Rename “${tracked.path}” to “${local.path}” was not accepted yet; the note was left unchanged remotely.`);
+          throw new Error(`A renomeação de “${tracked.path}” para “${local.path}” ainda não foi aceita; o arquivo remoto permaneceu inalterado.`);
         }
         operations.push(local.isBinary
           ? { opId: crypto.randomUUID(), deviceId, noteId: tracked.noteId, kind: "update", baseVersion: tracked.version, isBinary: true, contentBase64: await this.localVault.readBinaryPayload(local) }
@@ -164,7 +164,7 @@ export class SyncEngine {
     this.assertSupportedChanges(pulled.changes);
     const appliedNotes = await this.changeApplier.apply(pulled.changes);
     await this.stateStore.checkpointPull(this.vaultId, pulled.nextCursor, appliedNotes);
-    this.onStatus(`Sync complete. ${localNotes.length} local file${localNotes.length === 1 ? "" : "s"} checked.`);
+    this.onStatus(`${localNotes.length} ${localNotes.length === 1 ? "arquivo local verificado" : "arquivos locais verificados"}. Sincronização concluída.`);
   }
 
   private async sendQueuedOperation(operation: SyncOperation, deviceToken: string): Promise<void> {
@@ -176,21 +176,21 @@ export class SyncEngine {
       return;
     }
     if (result.status === "conflict-preserved") {
-      if (!result.note || !result.conflictNoteId) throw new Error("The server returned an incomplete preserved-conflict result.");
+      if (!result.note || !result.conflictNoteId) throw new Error("O servidor retornou um resultado incompleto para o conflito preservado.");
       await this.stateStore.recordConflict(this.vaultId, operation.opId, result.note, result.conflictNoteId);
       return;
     }
     if (result.status === "manual-resolution") {
-      if (!result.note) throw new Error(`The server returned an incomplete manual-resolution result for note ${operation.noteId}.`);
+      if (!result.note) throw new Error(`O servidor retornou um resultado incompleto para a resolução manual do arquivo ${operation.noteId}.`);
       const conflict: PendingManualResolution = {
         operation,
         canonicalNote: result.note,
         ...(result.attemptedPath ? { attemptedPath: result.attemptedPath } : {}),
       };
       await this.stateStore.recordManualResolution(this.vaultId, operation.opId, conflict);
-      throw new Error(`Manual resolution is pending for “${result.note.path}”. Choose the server version or retry the local change in plugin settings.`);
+      throw new Error(`Há uma resolução manual pendente para “${result.note.path}”. Escolha a versão do servidor ou tente novamente a alteração local nas configurações do plugin.`);
     }
-    throw new Error(`The server rejected note operation ${operation.opId}; the operation remains in the outbox.`);
+    throw new Error(`O servidor rejeitou a operação ${operation.opId}; ela permanece na fila de saída.`);
   }
 
   private async pullAll(afterCursor: number, deviceToken: string): Promise<PulledChanges> {
@@ -224,7 +224,7 @@ export class SyncEngine {
     if (missingTracked.length > 0 && newLocal.length > 0) {
       const missingPaths = missingTracked.map((note) => `“${note.path}”`).join(", ");
       const untrackedPaths = newLocal.map((note) => `“${note.path}”`).join(", ");
-      throw new Error(`Sync stopped because tracked file(s) ${missingPaths} are missing while untracked file(s) ${untrackedPaths} exist. The plugin cannot safely distinguish a rename from a delete plus create.`);
+      throw new Error(`A sincronização parou porque os arquivos rastreados ${missingPaths} não existem, enquanto os arquivos não rastreados ${untrackedPaths} existem. O plugin não consegue distinguir com segurança uma renomeação de uma exclusão seguida de criação.`);
     }
   }
 
@@ -236,7 +236,7 @@ export class SyncEngine {
   async keepServerVersion(opId: string): Promise<void> {
     const state = this.stateStore.get(this.vaultId);
     const conflict = state.manualResolutions[opId];
-    if (!conflict) throw new Error("The manual conflict is no longer pending.");
+    if (!conflict) throw new Error("Este conflito não está mais pendente.");
 
     if (conflict.operation.kind === "rename") {
       const attemptedPath = conflict.attemptedPath ?? conflict.operation.path;
@@ -244,9 +244,9 @@ export class SyncEngine {
         const otherNote = Object.values(state.notes).find((note) =>
           !note.deleted && note.noteId !== conflict.canonicalNote.noteId && note.path === attemptedPath,
         );
-        if (otherNote) throw new Error(`Another tracked note already uses “${attemptedPath}”; it was left untouched.`);
+        if (otherNote) throw new Error(`Outro arquivo rastreado já usa “${attemptedPath}”; ele permaneceu inalterado.`);
         const attemptedFile = this.app.vault.getAbstractFileByPath(attemptedPath);
-        if (attemptedFile instanceof TFolder) throw new Error(`A folder exists at “${attemptedPath}”; it was left untouched.`);
+        if (attemptedFile instanceof TFolder) throw new Error(`Já existe uma pasta em “${attemptedPath}”; ela permaneceu inalterada.`);
         if (attemptedFile instanceof TFile) await this.app.vault.trash(attemptedFile, true);
       }
     }
@@ -263,12 +263,12 @@ export class SyncEngine {
 
   async retryLocalVersion(opId: string): Promise<void> {
     const conflict = this.stateStore.get(this.vaultId).manualResolutions[opId];
-    if (!conflict) throw new Error("The manual conflict is no longer pending.");
+    if (!conflict) throw new Error("Este conflito não está mais pendente.");
     const operation = conflict.operation;
     if (operation.kind === "rename" && conflict.canonicalNote.deleted) {
       const path = conflict.attemptedPath ?? operation.path;
       const file = this.app.vault.getAbstractFileByPath(path);
-      if (!(file instanceof TFile)) throw new Error(`The renamed local note “${path}” is missing; it cannot be retried as a new note.`);
+      if (!(file instanceof TFile)) throw new Error(`O arquivo local renomeado “${path}” não existe; não é possível tentar criá-lo novamente.`);
       const replacement: SyncOperation = "isBinary" in operation
         ? { opId: crypto.randomUUID(), deviceId: operation.deviceId, noteId: crypto.randomUUID(), kind: "create", baseVersion: null, path, isBinary: true, contentBase64: arrayBufferToBase64(await this.app.vault.readBinary(file)) }
         : { opId: crypto.randomUUID(), deviceId: operation.deviceId, noteId: crypto.randomUUID(), kind: "create", baseVersion: null, path, content: await this.app.vault.cachedRead(file) };
@@ -286,7 +286,7 @@ export class SyncEngine {
     } else if (operation.kind === "delete") {
       replacement = { ...base, kind: "delete", baseVersion: conflict.canonicalNote.version } as SyncOperation;
     } else {
-      throw new Error(`This ${operation.kind} conflict cannot be retried from the manual-resolution panel.`);
+      throw new Error(`Não é possível tentar novamente este conflito de ${operation.kind} no painel de resolução manual.`);
     }
     await this.stateStore.retryManualResolution(this.vaultId, opId, replacement);
   }

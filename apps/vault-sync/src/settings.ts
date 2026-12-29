@@ -20,7 +20,7 @@ export interface PluginSettings {
 
 export const DEFAULT_SETTINGS: PluginSettings = {
   serverUrl: "",
-  deviceName: "Obsidian device",
+  deviceName: "Dispositivo Obsidian",
   deviceId: "",
   deviceToken: "",
   refreshToken: "",

@@ -24,7 +24,7 @@ export default class VaultSyncPlugin extends Plugin {
   settings: PluginSettings = { ...DEFAULT_SETTINGS };
   remoteVaults: RemoteVault[] = [];
   pairingCode = "";
-  syncStatus = "Not synced yet.";
+  syncStatus = "Ainda não sincronizado.";
   syncState!: SyncStateStore;
   private settingTab?: VaultSyncSettingTab;
   private settingsWriteTail: Promise<void> = Promise.resolve();
@@ -41,7 +41,7 @@ export default class VaultSyncPlugin extends Plugin {
     try {
       this.settings = await restorePluginSettings(this.app.secretStorage, saved, { ...DEFAULT_SETTINGS });
     } catch (error) {
-      new Notice(`Vault Sync secure storage could not be opened: ${errorMessage(error)}`);
+      new Notice(`Não foi possível abrir o armazenamento seguro do Vault Sync: ${errorMessage(error)}`);
       throw error;
     }
     this.settings.syncStates ??= {};
@@ -68,7 +68,7 @@ export default class VaultSyncPlugin extends Plugin {
         if (await this.captureLocalRename(rename)) this.removePendingLocalRename(rename);
       });
       this.renameCaptureTail = capture.catch((error) => {
-        new Notice(`Could not queue the note rename: ${errorMessage(error)}`);
+        new Notice(`Não foi possível colocar a renomeação na fila: ${errorMessage(error)}`);
       });
       if (isSyncFileChange(file as TAbstractFile, String(oldPath), true)) this.scheduleAutomaticSync();
     }));
@@ -89,9 +89,9 @@ export default class VaultSyncPlugin extends Plugin {
       void (async () => {
         try {
           await this.upgradeExistingDeviceCredentials();
-          if (this.settings.vaultId) await this.syncNow();
+          if (this.settings.vaultId) await this.syncNow("automatic");
         } catch (error) {
-          this.syncStatus = `Device credential upgrade failed: ${errorMessage(error)}`;
+          this.syncStatus = `Falha ao atualizar as credenciais do dispositivo: ${errorMessage(error)}`;
           new Notice(this.syncStatus);
           this.settingTab?.update();
         }
@@ -132,9 +132,9 @@ export default class VaultSyncPlugin extends Plugin {
       await this.persistSettings();
       this.settingTab?.update();
       await this.refreshVaults();
-      new Notice("Device paired with the sync server.");
+      new Notice("Dispositivo pareado com o servidor de sincronização.");
     } catch (error) {
-      new Notice(`Pairing failed: ${errorMessage(error)}`);
+      new Notice(`Falha ao parear: ${errorMessage(error)}`);
     }
   }
 
@@ -147,14 +147,14 @@ export default class VaultSyncPlugin extends Plugin {
         await this.persistSettings();
       }
       this.settingTab?.update();
-      new Notice(`Loaded ${this.remoteVaults.length} remote Vault${this.remoteVaults.length === 1 ? "" : "s"}.`);
+      new Notice(`${this.remoteVaults.length} ${this.remoteVaults.length === 1 ? "Vault remoto carregado" : "Vaults remotos carregados"}.`);
     } catch (error) {
-      new Notice(`Could not load Vaults: ${errorMessage(error)}`);
+      new Notice(`Não foi possível carregar os Vaults: ${errorMessage(error)}`);
     }
   }
 
   async createRemoteVault(name: string): Promise<RemoteVault> {
-    if (!this.settings.deviceToken) throw new Error("Pair this device before creating a remote Vault.");
+    if (!this.settings.deviceToken) throw new Error("Pareie este dispositivo antes de criar um Vault remoto.");
     const client = this.createApiClient();
     const created = await client.createVault(this.settings.deviceToken, name.trim());
     if (!this.remoteVaults.some((vault) => vault.id === created.id)) {
@@ -165,33 +165,33 @@ export default class VaultSyncPlugin extends Plugin {
   }
 
   getVaultSyncState(vaultId = this.settings.vaultId) {
-    if (!vaultId) throw new Error("Select a remote Vault before accessing its sync state.");
+    if (!vaultId) throw new Error("Selecione um Vault remoto antes de acessar o estado de sincronização.");
     return this.syncState.get(vaultId);
   }
 
   enqueueNoteOperation(operation: SyncOperation, vaultId = this.settings.vaultId): Promise<void> {
-    if (!vaultId) throw new Error("Select a remote Vault before queueing a note operation.");
+    if (!vaultId) throw new Error("Selecione um Vault remoto antes de colocar uma operação na fila.");
     return this.syncState.enqueue(vaultId, operation);
   }
 
   acknowledgeNoteOperation(opId: string, notes: LocalNoteState[] = [], vaultId = this.settings.vaultId): Promise<void> {
-    if (!vaultId) throw new Error("Select a remote Vault before acknowledging a note operation.");
+    if (!vaultId) throw new Error("Selecione um Vault remoto antes de confirmar uma operação.");
     return this.syncState.acknowledge(vaultId, opId, notes);
   }
 
   checkpointPulledChanges(cursor: number, notes: LocalNoteState[], vaultId = this.settings.vaultId): Promise<void> {
-    if (!vaultId) throw new Error("Select a remote Vault before checkpointing pulled changes.");
+    if (!vaultId) throw new Error("Selecione um Vault remoto antes de salvar o cursor das alterações recebidas.");
     return this.syncState.checkpointPull(vaultId, cursor, notes);
   }
 
-  async syncNow(): Promise<void> {
+  async syncNow(origin: "manual" | "automatic" = "manual"): Promise<void> {
     if (this.syncInProgress) return;
     if (!this.settings.vaultId || !this.settings.deviceToken) {
-      new Notice("Pair this device and select a remote Vault before syncing.");
+      new Notice("Pareie este dispositivo e selecione um Vault remoto antes de sincronizar.");
       return;
     }
     this.syncInProgress = true;
-    this.syncStatus = "Syncing…";
+    this.syncStatus = "Sincronizando…";
     this.settingTab?.update();
     try {
       try {
@@ -202,14 +202,15 @@ export default class VaultSyncPlugin extends Plugin {
         if (!(error instanceof InitialMergeRequiredError)) throw error;
         const choice = await this.askInitialMerge(error);
         if (choice === "cancel") {
-          this.syncStatus = "Merge canceled. Both Vaults were left unchanged.";
+          this.syncStatus = "Mesclagem cancelada. Os dois Vaults permaneceram inalterados.";
           new Notice(this.syncStatus);
           return;
         }
         await this.createSyncEngine(true).sync();
       }
+      if (origin === "manual") new Notice(this.syncStatus);
     } catch (error) {
-      this.syncStatus = `Sync failed: ${errorMessage(error)}`;
+      this.syncStatus = `Falha na sincronização: ${errorMessage(error)}`;
       new Notice(this.syncStatus);
     } finally {
       this.syncInProgress = false;
@@ -249,16 +250,16 @@ export default class VaultSyncPlugin extends Plugin {
     if (this.syncInProgress) return;
     if (!this.settings.vaultId) return;
     this.syncInProgress = true;
-    this.syncStatus = "Resolving conflict…";
+    this.syncStatus = "Resolvendo conflito…";
     this.settingTab?.update();
     try {
       const engine = this.createSyncEngine();
       if (choice === "server") await engine.keepServerVersion(opId);
       else await engine.retryLocalVersion(opId);
-      this.syncStatus = choice === "server" ? "Kept the server version." : "Queued a retry using the latest server version.";
+      this.syncStatus = choice === "server" ? "Versão do servidor mantida." : "Nova tentativa colocada na fila com a versão mais recente do servidor.";
       new Notice(this.syncStatus);
     } catch (error) {
-      this.syncStatus = `Conflict resolution failed: ${errorMessage(error)}`;
+      this.syncStatus = `Falha ao resolver o conflito: ${errorMessage(error)}`;
       new Notice(this.syncStatus);
       return;
     } finally {
@@ -317,7 +318,7 @@ export default class VaultSyncPlugin extends Plugin {
     const credentials = await client.upgradeLegacyToken(this.settings.deviceToken, this.settings.credentialUpgradeRequestId);
     this.applyDeviceCredentials(credentials);
     await this.persistSettings();
-    new Notice("Device credentials were securely upgraded.");
+    new Notice("As credenciais do dispositivo foram atualizadas com segurança.");
   }
 
   private scheduleAutomaticSync(delay = AUTOMATIC_SYNC_DEBOUNCE_MS): void {
@@ -330,7 +331,7 @@ export default class VaultSyncPlugin extends Plugin {
         this.automaticSyncPending = true;
         return;
       }
-      void this.renameCaptureTail.then(() => this.syncNow());
+      void this.renameCaptureTail.then(() => this.syncNow("automatic"));
     }, delay);
   }
 
@@ -388,7 +389,7 @@ export default class VaultSyncPlugin extends Plugin {
   }
 
   private createSyncEngine(allowInitialMerge = false): SyncEngine {
-    if (!this.settings.vaultId) throw new Error("Select a remote Vault before syncing.");
+    if (!this.settings.vaultId) throw new Error("Selecione um Vault remoto antes de sincronizar.");
     const client = this.createApiClient();
     return new SyncEngine(
       this.app,
@@ -396,7 +397,7 @@ export default class VaultSyncPlugin extends Plugin {
       this.syncState,
       client,
       this.settings.vaultId,
-      (message) => { this.syncStatus = message; new Notice(message); },
+      (message) => { this.syncStatus = message; },
       (file, newPath) => this.renameRemoteFile(file, newPath),
       allowInitialMerge,
     );
@@ -408,7 +409,7 @@ export default class VaultSyncPlugin extends Plugin {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Unexpected error.";
+  return error instanceof Error ? error.message : "Erro inesperado.";
 }
 
 function isIgnoredPath(path: string): boolean {

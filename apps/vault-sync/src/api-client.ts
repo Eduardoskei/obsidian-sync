@@ -139,14 +139,14 @@ export class SyncApiClient {
     if (response.status < 200 || response.status >= 300) {
       const message = typeof response.json?.message === "string"
         ? response.json.message
-        : `The server returned HTTP ${response.status}.`;
+        : `O servidor retornou HTTP ${response.status}.`;
       throw new Error(message);
     }
     return response.json as T;
   }
 
   private refreshSession(): Promise<DeviceCredentials> {
-    if (!this.session) throw new Error("Device refresh credentials are unavailable.");
+    if (!this.session) throw new Error("As credenciais de renovação do dispositivo não estão disponíveis.");
     if (!this.refreshPromise) {
       this.refreshPromise = (async () => {
         const session = this.session!;
@@ -182,7 +182,7 @@ export class SyncApiClient {
       this.currentDeviceToken = credentials.deviceToken;
       return this.sendBinary(path, credentials.deviceToken, false);
     }
-    if (response.status < 200 || response.status >= 300) throw new Error(`The server returned HTTP ${response.status} while downloading a file.`);
+    if (response.status < 200 || response.status >= 300) throw new Error(`O servidor retornou HTTP ${response.status} durante o download de um arquivo.`);
     return response.arrayBuffer;
   }
 }
@@ -199,18 +199,18 @@ export function normalizeServerUrl(value: string, allowPrivateLanHttp = ALLOW_PR
   try {
     url = new URL(value.trim());
   } catch {
-    throw new Error("Enter a full server URL, such as https://sync.example.com.");
+    throw new Error("Informe o endereço completo do servidor, por exemplo: https://sync.exemplo.com.");
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new Error("The server URL must use HTTP or HTTPS.");
+    throw new Error("O endereço do servidor deve usar HTTP ou HTTPS.");
   }
   const host = url.hostname.toLowerCase();
   const loopback = host === "localhost" || host.endsWith(".localhost") || host === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(host);
   if (url.protocol === "http:" && !loopback && !(allowPrivateLanHttp && isPrivateIpAddress(host))) {
-    throw new Error("Use HTTPS for remote servers. Development builds also allow HTTP for private LAN IP addresses.");
+    throw new Error("Use HTTPS em servidores remotos. Versões de desenvolvimento também permitem HTTP para endereços IP privados da rede local.");
   }
   if (url.username || url.password || url.search || url.hash) {
-    throw new Error("The server URL cannot include credentials, a query, or a fragment.");
+    throw new Error("O endereço do servidor não pode incluir credenciais, parâmetros de consulta ou fragmentos.");
   }
   return url.toString().replace(/\/+$/, "");
 }

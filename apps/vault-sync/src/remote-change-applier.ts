@@ -20,10 +20,10 @@ export class RemoteChangeApplier {
 
     for (const [opId, pending] of Object.entries(state.pendingConflicts)) {
       const conflictEvent = changes.find((change) => change.opId === opId && change.kind === "conflict-copy" && change.note.noteId === pending.conflictNoteId);
-      if (!conflictEvent) throw new Error(`The server has not returned the preserved conflict copy for operation ${opId} yet.`);
+      if (!conflictEvent) throw new Error(`O servidor ainda não retornou a cópia preservada do conflito para a operação ${opId}.`);
       const operation = state.outbox.find((item) => item.opId === opId);
       if (!operation || (operation.kind !== "create" && operation.kind !== "update")) {
-        throw new Error(`The preserved conflict for operation ${opId} has no matching local content in the outbox.`);
+        throw new Error(`O conflito preservado da operação ${opId} não tem conteúdo local correspondente na fila de saída.`);
       }
       const conflictSnapshot = latest.get(pending.conflictNoteId) ?? conflictEvent.note;
       const canonicalSnapshot = latest.get(pending.canonicalNote.noteId) ?? pending.canonicalNote;
@@ -61,7 +61,7 @@ export class RemoteChangeApplier {
       if (handled.has(snapshot.noteId)) continue;
       const currentRename = this.stateStore.get(this.vaultId).pendingRenames[snapshot.noteId];
       if (currentRename && currentRename.newPath !== snapshot.path) {
-        throw new Error(`The local note “${currentRename.newPath}” was renamed while sync was running; it was left untouched.`);
+        throw new Error(`O arquivo local “${currentRename.newPath}” foi renomeado durante a sincronização e permaneceu inalterado.`);
       }
       const known = state.notes[snapshot.noteId];
       await this.localVault.writeSnapshot(snapshot, undefined, known);

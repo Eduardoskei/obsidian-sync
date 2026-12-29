@@ -11,14 +11,14 @@ export class CreateRemoteVaultModal extends Modal {
   }
 
   onOpen(): void {
-    this.setTitle("Create remote Vault");
+    this.setTitle("Criar Vault remoto");
     this.contentEl.empty();
 
     new Setting(this.contentEl)
-      .setName("Vault name")
-      .setDesc("Enter a name from 1 to 100 characters.")
+      .setName("Nome do Vault")
+      .setDesc("Informe um nome com 1 a 100 caracteres.")
       .addText((text) => text
-        .setPlaceholder("Personal Notes")
+        .setPlaceholder("Notas pessoais")
         .onChange((value) => {
           this.vaultName = value;
           this.updateCreateButton();
@@ -26,11 +26,11 @@ export class CreateRemoteVaultModal extends Modal {
 
     new Setting(this.contentEl)
       .addButton((button) => {
-        button.setButtonText("Cancel").onClick(() => this.close());
+        button.setButtonText("Cancelar").onClick(() => this.close());
       })
       .addButton((button) => {
         this.createButton = button;
-        button.setButtonText("Create Vault").setCta().setDisabled(true).onClick(() => {
+        button.setButtonText("Criar Vault").setCta().setDisabled(true).onClick(() => {
           void this.createVault();
         });
       });
@@ -49,10 +49,10 @@ export class CreateRemoteVaultModal extends Modal {
     this.updateCreateButton();
     try {
       const vault = await this.plugin.createRemoteVault(name);
-      new Notice(`Created remote Vault “${vault.name}”.`);
+      new Notice(`Vault remoto “${vault.name}” criado.`);
       this.close();
     } catch (error) {
-      new Notice(`Could not create Vault: ${error instanceof Error ? error.message : "Unexpected error."}`);
+      new Notice(`Não foi possível criar o Vault: ${error instanceof Error ? error.message : "Erro inesperado."}`);
     } finally {
       this.submitting = false;
       this.updateCreateButton();
