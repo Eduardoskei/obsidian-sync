@@ -150,24 +150,37 @@ export class NotesService {
         } else if (collision) {
           result = { status: "manual-resolution", note: current, ...(input.kind === "rename" ? { attemptedPath: note.path } : {}) };
         } else {
-          await tx.note.upsert({
-            where: { id: note.noteId },
-            create: { id: note.noteId, vaultId, path: note.path, content: note.content, binaryContent: binaryBytes === null ? null : Buffer.from(binaryBytes), isBinary: note.isBinary, byteSize: note.byteSize, version: note.version, contentHash: note.contentHash, deletedAt: note.deleted ? now : null },
-            update: {
-              path: note.path,
-              content: note.content,
-              ...(note.deleted
-                ? { binaryContent: null }
-                : binaryBytes === null
-                  ? currentRow?.isBinary ? {} : { binaryContent: null }
-                  : { binaryContent: Buffer.from(binaryBytes) }),
-              isBinary: note.isBinary,
-              byteSize: note.byteSize,
-              version: note.version,
-              contentHash: note.contentHash,
-              deletedAt: note.deleted ? now : null,
-            },
-          });
+          if (input.kind === "rename") {
+            await tx.note.update({
+              where: { id: note.noteId },
+              data: {
+                path: note.path,
+                version: note.version,
+                contentHash: note.contentHash,
+                isBinary: note.isBinary,
+                byteSize: note.byteSize,
+              },
+            });
+          } else {
+            await tx.note.upsert({
+              where: { id: note.noteId },
+              create: { id: note.noteId, vaultId, path: note.path, content: note.content, binaryContent: binaryBytes === null ? null : Buffer.from(binaryBytes), isBinary: note.isBinary, byteSize: note.byteSize, version: note.version, contentHash: note.contentHash, deletedAt: note.deleted ? now : null },
+              update: {
+                path: note.path,
+                content: note.content,
+                ...(note.deleted
+                  ? { binaryContent: null }
+                  : binaryBytes === null
+                    ? currentRow?.isBinary ? {} : { binaryContent: null }
+                    : { binaryContent: Buffer.from(binaryBytes) }),
+                isBinary: note.isBinary,
+                byteSize: note.byteSize,
+                version: note.version,
+                contentHash: note.contentHash,
+                deletedAt: note.deleted ? now : null,
+              },
+            });
+          }
           await writeChange(note, input.kind, input.opId);
           result = { status: "applied", note };
         }

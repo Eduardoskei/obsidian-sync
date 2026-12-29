@@ -111,7 +111,11 @@ describe("note sync HTTP integration", () => {
       method: "POST",
       body: JSON.stringify(operation),
     });
-    if (response.status >= 500) throw new Error(`API returned ${response.status} (${await response.text()}):\n${apiLogs}`);
+    if (response.status >= 500) {
+      const responseBody = await response.text();
+      await delay(100);
+      throw new Error(`API returned ${response.status} (${responseBody}):\n${apiLogs}`);
+    }
     return { response, body: await response.json() };
   }
 
@@ -128,7 +132,11 @@ describe("note sync HTTP integration", () => {
       body: Uint8Array.from(bytes).buffer,
       headers: { "content-type": "application/octet-stream" },
     });
-    if (response.status >= 500) throw new Error(`API returned ${response.status} (${await response.text()}):\n${apiLogs}`);
+    if (response.status >= 500) {
+      const responseBody = await response.text();
+      await delay(100);
+      throw new Error(`API returned ${response.status} (${responseBody}):\n${apiLogs}`);
+    }
     return { response, body: await response.json() };
   }
 
