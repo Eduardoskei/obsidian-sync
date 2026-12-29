@@ -1,34 +1,42 @@
-# ADR 0001: MVP synchronization decisions
+# ADR 0001: Decisões de sincronização do MVP
 
-- **Status:** accepted
-- **Scope:** personal self-hosted Obsidian Markdown sync, first milestone
+- **Estado:** aceita
+- **Escopo:** sincronização pessoal e própria de Markdown no Obsidian, primeira
+  etapa
 
-## Context
+## Contexto
 
-The system must support offline edits on desktop and Android, survive retries
-and process restarts, and preserve concurrent content without depending on
-device clocks. The server is trusted until a future end-to-end encryption
-milestone.
+O sistema precisa aceitar edições offline em Desktop e Android, sobreviver a
+tentativas repetidas e reinicializações e preservar edições concorrentes sem
+depender dos relógios dos dispositivos. O servidor é confiável até uma futura
+etapa de criptografia de ponta a ponta.
 
-## Decisions
+## Decisões
 
-1. Use stable note IDs and optimistic per-note versions.
-2. Use per-Vault transactional cursor allocation serialized by a database row
-   lock; write the note, change record, and idempotency result atomically.
-3. Use REST push/pull with bounded incremental pages.
-4. Preserve stale content edits as conflict notes. Keep the canonical server
-   note unchanged. Stale rename/delete operations become manual-resolution
-   results and do not mutate the canonical note.
-5. Represent deletion as a tombstone.
-6. Pair devices and issue individually revocable credentials; no general
-   multi-user account product is required for the personal MVP.
-7. Keep the plugin in the Web-compatible Obsidian runtime for desktop/mobile.
+1. Usar IDs estáveis de arquivo e versões otimistas por arquivo.
+2. Alocar o cursor transacional por Vault, serializando as escritas com lock de
+   linha; gravar atomicamente o arquivo, o registro de alteração e o resultado
+   idempotente.
+3. Usar REST push/pull com páginas incrementais limitadas.
+4. Preservar edições de conteúdo com versão antiga como arquivos de conflito.
+   Manter inalterado o arquivo canônico do servidor. Renomeações e exclusões
+   com versão antiga retornam resultados `manual-resolution` e não alteram o
+   arquivo canônico.
+5. Representar exclusões com tombstones.
+6. Parear dispositivos e emitir credenciais revogáveis individualmente; não é
+   necessário oferecer um produto geral de contas multiusuário.
+7. Manter o plugin no runtime Web compatível do Obsidian para Desktop e
+   dispositivos móveis.
 
-## Consequences
+## Consequências
 
-- Writes within one Vault are serialized in the MVP. This favors correctness
-  and a small design over concurrent write throughput.
-- Client file application and cursor persistence cannot be atomic together;
-  remote application must be replay-safe and startup must reconcile files.
-- Rename/delete conflict UX needs a later explicit resolution design.
-- Server-side conflict-copy creation must be idempotent and transactional.
+- As escritas de um Vault são serializadas no MVP. Isso prioriza correção e um
+  desenho simples em vez de maior volume de gravações concorrentes.
+- A aplicação dos arquivos locais e a persistência do cursor não podem ser
+  atômicas em conjunto; a aplicação remota deve poder ser repetida e, na
+  inicialização, os arquivos precisam ser reconciliados.
+- Conflitos de renomeação e exclusão são apresentados nas configurações do
+  plugin. A pessoa pode manter a versão do servidor ou tentar novamente a
+  alteração local usando a versão atual.
+- A criação de cópias de conflito no servidor precisa ser idempotente e
+  transacional.

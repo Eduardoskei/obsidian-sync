@@ -3,21 +3,21 @@ import { ApiInternalServerErrorResponse, ApiOkResponse, ApiOperation, ApiTags } 
 import { PrismaService } from "../prisma/prisma.service.js";
 
 @Controller("health")
-@ApiTags("health")
+@ApiTags("saúde")
 export class HealthController {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   @Get("live")
-  @ApiOperation({ summary: "Check whether the API process is running" })
-  @ApiOkResponse({ description: "The API process is running.", schema: { example: { status: "ok" } } })
+  @ApiOperation({ summary: "Verifica se o processo da API está em execução" })
+  @ApiOkResponse({ description: "O processo da API está em execução.", schema: { example: { status: "ok" } } })
   live(): { status: "ok" } {
     return { status: "ok" };
   }
 
   @Get("ready")
-  @ApiOperation({ summary: "Check whether the API can reach PostgreSQL" })
-  @ApiOkResponse({ description: "The API can reach PostgreSQL.", schema: { example: { status: "ok" } } })
-  @ApiInternalServerErrorResponse({ description: "The database health query failed." })
+  @ApiOperation({ summary: "Verifica se a API consegue acessar o PostgreSQL" })
+  @ApiOkResponse({ description: "A API consegue acessar o PostgreSQL.", schema: { example: { status: "ok" } } })
+  @ApiInternalServerErrorResponse({ description: "A consulta de disponibilidade do banco de dados falhou." })
   async ready(): Promise<{ status: "ok" }> {
     await this.prisma.$queryRaw`SELECT 1`;
     return { status: "ok" };

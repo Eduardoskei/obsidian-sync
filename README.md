@@ -1,46 +1,54 @@
 # Obsidian Sync
 
-Self-hosted, offline-first Markdown synchronization for Obsidian Desktop and
-Android. The project is being developed incrementally with data integrity as
-the primary constraint.
+Sincronização própria e offline-first de arquivos do Obsidian para Desktop e
+Android. O projeto está sendo desenvolvido por etapas, com foco principal na
+integridade dos dados.
 
-## Current milestone
+## Etapa atual
 
-Stage 1 defines the sync protocol and implements the pure conflict decision
-core. Stage 2 adds the NestJS API, PostgreSQL schema, single-use device
-pairing, revocation, health checks, and Vault discovery. The API milestone now
-also includes idempotent note push and bounded cursor-based pull. Stage 3 has
-started with an Obsidian plugin that pairs a device, selects a remote Vault,
-and syncs all regular Vault files except `.obsidian` and `.trash`, including
-Markdown notes and binary attachments such as images and PDFs. Binary files up
-to 50 MiB are stored in PostgreSQL and transferred as raw bytes.
-Renames are recorded while the plugin is loaded; when a rename cannot be
-identified safely, sync stops instead of guessing. Remote deletions go to the
-device's trash. Server conflicts that require manual resolution remain pending
-in the outbox and can be resolved from plugin settings by keeping the server
-version or retrying the local change against the latest server version. On
-first sync, if both Vaults already contain files, the plugin shows a merge
-preview with file counts and path collisions. **Merge Vaults** imports both
-sides, links files that have the same path and content, and preserves differing
-path collisions as conflict copies while keeping the remote file at its path.
-**Cancel** leaves both Vaults unchanged.
-The public installation page can generate a one-time pairing code for a
-self-hosted server after the administrative account is configured.
-After pairing, the plugin syncs when the Vault opens and, by default, five
-seconds after a local file is created, modified, renamed, or deleted.
-This automatic behavior can be disabled in plugin settings. The plugin does
-not poll for remote changes; it discovers them on startup, after a local change
-triggers a sync, or when **Sync now** is used.
+A etapa 1 define o protocolo de sincronização e implementa o núcleo puro de
+decisão de conflitos. A etapa 2 adiciona a API NestJS, o esquema PostgreSQL, o
+pareamento de uso único, a revogação de dispositivos, as verificações de saúde
+e a descoberta de Vaults. A API também oferece envio idempotente de operações
+de arquivos e busca incremental limitada por cursor.
 
-See [`docs/sync-protocol.md`](docs/sync-protocol.md),
-[`docs/adr/0001-mvp-sync-decisions.md`](docs/adr/0001-mvp-sync-decisions.md),
-[`docs/adr/0002-api-foundation.md`](docs/adr/0002-api-foundation.md),
-[`docs/adr/0003-binary-vault-files.md`](docs/adr/0003-binary-vault-files.md), and
-[`docs/adr/0004-initial-vault-merge.md`](docs/adr/0004-initial-vault-merge.md).
+A etapa 3 implementa um plugin do Obsidian que pareia o dispositivo, seleciona um
+Vault remoto e sincroniza todos os arquivos regulares do Vault, exceto os que
+estão em `.obsidian` e `.trash`. Isso inclui notas Markdown e anexos binários,
+como imagens e PDFs. Arquivos binários de até 50 MiB são armazenados no
+PostgreSQL e transferidos como bytes.
 
-## Development
+Renomeações são registradas enquanto o plugin está carregado. Quando não é
+possível identificar uma renomeação com segurança, a sincronização para em vez
+de adivinhar. Exclusões remotas vão para a lixeira do dispositivo. Conflitos do
+servidor que exigem resolução manual ficam pendentes na outbox. Eles podem ser
+resolvidos nas configurações do plugin, mantendo a versão do servidor ou
+tentando novamente a alteração local sobre a versão mais recente.
 
-Requirements: Node.js 24 and pnpm 10.
+No primeiro sync, se os dois Vaults já tiverem arquivos, o plugin mostra uma
+prévia com a quantidade de arquivos e colisões de caminho. **Mesclar Vaults**
+importa os dois lados, associa arquivos com o mesmo caminho e conteúdo e
+preserva versões diferentes em colisões como cópias de conflito, mantendo o
+arquivo remoto no caminho original. **Cancelar** deixa os dois Vaults sem
+alterações.
+
+A página pública de instalação pode gerar um código de pareamento de uso único
+para um servidor próprio, depois que a conta administrativa estiver configurada.
+Após o pareamento, o plugin sincroniza quando o Vault abre e, por padrão, cinco
+segundos depois da criação, alteração, renomeação ou exclusão de um arquivo.
+Esse comportamento pode ser desativado nas configurações do plugin. O plugin
+não consulta o servidor periodicamente: encontra mudanças remotas ao iniciar,
+depois que uma mudança local dispara o sync ou quando a pessoa usa **Sincronizar
+agora**.
+
+Consulte o [protocolo de sincronização](docs/sync-protocol.md), as [decisões do
+MVP](docs/adr/0001-mvp-sync-decisions.md), a [base da API](docs/adr/0002-api-foundation.md),
+os [arquivos binários](docs/adr/0003-binary-vault-files.md) e a [mesclagem no
+primeiro sync](docs/adr/0004-initial-vault-merge.md).
+
+## Desenvolvimento
+
+Requisitos: Node.js 24 e pnpm 10.
 
 ```sh
 pnpm install
@@ -52,43 +60,46 @@ pnpm --filter @obsidian-sync/api admin:create <username>
 pnpm dev:api
 ```
 
-The one administrative account is stored with a scrypt password hash. The CLI
-prompts for the password without echo and asks for confirmation; choose at
-least 12 characters. This version has no administrative password recovery.
-The public installation page can use these credentials to request a one-time
-pairing code from this server. The page sends the credentials for that request
-only; it does not save them.
+A única conta administrativa é armazenada com uma senha derivada por scrypt. O
+CLI pede a senha sem exibi-la no terminal e solicita confirmação; use pelo
+menos 12 caracteres. Esta versão não oferece recuperação da senha
+administrativa. A página pública de instalação pode usar essas credenciais para
+solicitar um código de pareamento de uso único a este servidor. A página envia
+as credenciais somente durante essa solicitação e não as salva.
 
-If you prefer the server shell, create a temporary pairing code directly:
+Se preferir usar o shell do servidor, crie um código de pareamento temporário:
 
 ```sh
 pnpm --filter @obsidian-sync/api pairing:create
 ```
 
-The code is single-use and expires after 10 minutes. Pairing returns a device
-token once. Revoke a device from the server shell with:
+O código pode ser usado uma vez e expira em 10 minutos. O pareamento retorna o
+token do dispositivo uma única vez. Para revogar um dispositivo pelo shell do
+servidor:
 
 ```sh
 pnpm --filter @obsidian-sync/api device:revoke <device-id>
 ```
 
-The local PostgreSQL container binds to `127.0.0.1:25432`; API routes are
-`GET /health/live`, `GET /health/ready`, `POST /v1/devices/pair`, authenticated
-`POST /v1/admin/pairing-codes` with HTTP Basic, `GET/POST /v1/vaults`,
-`POST /v1/vaults/:vaultId/notes/push`, and
-`GET /v1/vaults/:vaultId/notes/pull`, `POST /v1/vaults/:vaultId/notes/files/push`,
-and `GET /v1/vaults/:vaultId/notes/files/:noteId/content`. Binary file bodies
-are limited to 50 MiB. Swagger UI is at `/docs`; the OpenAPI
-JSON is at `/docs-json`. The API reflects request origins for CORS so the
-public installation page can call the self-hosted server. Pairing-code
-generation still requires the administrative username and password. Any reverse
-proxy in front of the API must allow request bodies of at least 50 MiB.
+O contêiner PostgreSQL local fica disponível em `127.0.0.1:25432`. As rotas da
+API são `GET /health/live`, `GET /health/ready`, `POST /v1/devices/pair`,
+`POST /v1/admin/pairing-codes` (autenticada com HTTP Basic), `GET /v1/vaults`,
+`POST /v1/vaults`, `POST /v1/vaults/:vaultId/notes/push`,
+`GET /v1/vaults/:vaultId/notes/pull`,
+`POST /v1/vaults/:vaultId/notes/files/push` e
+`GET /v1/vaults/:vaultId/notes/files/:noteId/content`. O corpo de cada arquivo
+binário pode ter até 50 MiB. A interface Swagger está em `/docs` e o JSON
+OpenAPI, em `/docs-json`. A API reflete a origem das solicitações para que a
+página pública de instalação possa chamá-la por CORS. A criação do código de
+pareamento ainda exige o nome de usuário e a senha administrativos. Qualquer
+proxy reverso diante da API precisa aceitar corpos de solicitação de pelo menos
+50 MiB.
 
-Validation commands:
+Comandos de validação:
 
 ```sh
 pnpm test
-pnpm test:integration # requires PostgreSQL and applied Prisma migrations
+pnpm test:integration # requer PostgreSQL e migrations aplicadas
 pnpm typecheck
 pnpm --filter @obsidian-sync/api build
 pnpm --filter @obsidian-sync/api openapi:check
@@ -96,35 +107,38 @@ pnpm --filter @obsidian-sync/obsidian-plugin typecheck
 pnpm build:plugin
 ```
 
-For plugin development, use a separate Obsidian test Vault. Build the plugin,
-then copy `apps/vault-sync/manifest.json` and `apps/vault-sync/main.js` into
-`.obsidian/plugins/vault-sync/` in that test Vault. Enable **Vault Sync** under
-Community plugins. Pair the device, then create a remote Vault from plugin
-settings or refresh and select an existing one. Creating a Vault adds it to the
-list without selecting it; select it before using **Sync now**. Once paired
-and associated with a remote Vault, the plugin also syncs automatically when
-the Vault finishes opening and after local
-file changes when automatic sync is enabled. Sync only runs while Obsidian
-is open; if startup sync fails, it reports the failure and tries again the next
-time the Vault opens. The plugin stores its device token and pending note
-operations with its local plugin data without encryption.
+Para desenvolver o plugin, use um Vault de teste separado no Obsidian. Compile o
+plugin e copie `apps/vault-sync/manifest.json` e
+`apps/vault-sync/main.js` para `.obsidian/plugins/vault-sync/` nesse Vault.
+Ative **Vault Sync** em **Plugins da comunidade**. Faça o pareamento e, nas
+configurações do plugin, crie um Vault remoto ou atualize a lista e selecione um
+existente. Criar um Vault o adiciona à lista, mas não o seleciona; selecione-o
+antes de usar **Sincronizar agora**. Depois que o dispositivo estiver pareado e
+associado a um Vault remoto, o plugin também sincroniza ao terminar de abrir o
+Vault e após alterações locais quando a sincronização automática está ativada.
+O sync só funciona enquanto o Obsidian estiver aberto. Se o sync ao iniciar
+falhar, o plugin informa a falha e tenta novamente na próxima abertura do Vault.
+O token do dispositivo e as operações de arquivo pendentes ficam nos dados
+locais do plugin, sem criptografia feita pelo próprio plugin.
 
-The Vite download page can be previewed locally with:
+A página de download Vite pode ser aberta localmente com:
 
 ```sh
 pnpm dev:download-site
 ```
 
-Vercel runs `pnpm package:download-site` to compile the plugin, create
-`vault-sync.zip`, and build the static site into `apps/download-site/dist`.
-Connect the Git repository to Vercel with the repository root as the project
-root; `vercel.json` contains the build and output settings. Each deployment
-publishes the ZIP generated from that revision of the plugin.
+O Vercel executa `pnpm package:download-site` para compilar o plugin, criar
+`vault-sync.zip` e gerar o site estático em `apps/download-site/dist`. Configure
+o repositório Git no Vercel com a raiz do repositório como raiz do projeto; o
+arquivo `vercel.json` contém as opções de build e saída. Cada publicação
+disponibiliza o ZIP gerado a partir daquela revisão do plugin.
 
-For testing against a development API over a private LAN IP, build with
-`pnpm --filter @obsidian-sync/obsidian-plugin build:dev`. This development
-build permits HTTP only for private IP addresses. The regular plugin build
-continues to require HTTPS for non-loopback servers.
+Para testar com uma API de desenvolvimento em um IP privado da rede local,
+compile com `pnpm --filter @obsidian-sync/obsidian-plugin build:dev`. Essa
+compilação de desenvolvimento permite HTTP somente para IPs privados da LAN. A
+compilação normal do plugin continua exigindo HTTPS para servidores fora do
+loopback.
 
-See [the Git workflow](docs/git-workflow.md). All pull requests target
-`development`; CI validates the workspace, tests, Prisma schema, and API build.
+Consulte o [fluxo de Git](docs/git-workflow.md). Pull requests devem ter como
+destino `development`; o CI valida o workspace, os testes, o esquema Prisma e o
+build da API.

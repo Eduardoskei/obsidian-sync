@@ -7,16 +7,16 @@ import { CreateVaultDto, VaultResponseDto } from "./vaults.dto.js";
 
 @Controller("v1/vaults")
 @UseGuards(DeviceAuthGuard)
-@ApiTags("vaults")
+@ApiTags("Vaults")
 @ApiBearerAuth("device-token")
 export class VaultsController {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   @Get()
-  @ApiOperation({ summary: "List Vaults available to the authenticated device" })
-  @ApiOkResponse({ description: "Vaults owned by the device's personal owner.", type: VaultResponseDto, isArray: true })
-  @ApiUnauthorizedResponse({ description: "The device token is missing, invalid, or revoked." })
-  @ApiInternalServerErrorResponse({ description: "Vaults could not be loaded." })
+  @ApiOperation({ summary: "Lista os Vaults disponíveis para o dispositivo autenticado" })
+  @ApiOkResponse({ description: "Vaults pertencentes ao proprietário pessoal do dispositivo.", type: VaultResponseDto, isArray: true })
+  @ApiUnauthorizedResponse({ description: "O token do dispositivo não foi informado, é inválido ou foi revogado." })
+  @ApiInternalServerErrorResponse({ description: "Não foi possível carregar os Vaults." })
   list(@Req() request: AuthenticatedRequest) {
     return this.prisma.vault.findMany({
       where: { userId: request.device.userId },
@@ -26,13 +26,13 @@ export class VaultsController {
   }
 
   @Post()
-  @ApiOperation({ summary: "Create a remote Vault for the authenticated owner" })
+  @ApiOperation({ summary: "Cria um Vault remoto para o proprietário autenticado" })
   @ApiBody({ type: CreateVaultDto })
-  @ApiCreatedResponse({ description: "Vault created.", type: VaultResponseDto })
-  @ApiBadRequestResponse({ description: "The request body is invalid." })
-  @ApiUnauthorizedResponse({ description: "The device token is missing, invalid, or revoked." })
-  @ApiConflictResponse({ description: "A Vault with this name already exists for the owner." })
-  @ApiInternalServerErrorResponse({ description: "The Vault could not be persisted." })
+  @ApiCreatedResponse({ description: "Vault criado.", type: VaultResponseDto })
+  @ApiBadRequestResponse({ description: "O corpo da solicitação é inválido." })
+  @ApiUnauthorizedResponse({ description: "O token do dispositivo não foi informado, é inválido ou foi revogado." })
+  @ApiConflictResponse({ description: "Já existe um Vault com esse nome para o proprietário." })
+  @ApiInternalServerErrorResponse({ description: "Não foi possível persistir o Vault." })
   async create(@Req() request: AuthenticatedRequest, @Body(new ValidationPipe({ expectedType: CreateVaultDto, whitelist: true, forbidNonWhitelisted: true, transform: true })) body: CreateVaultDto) {
     try {
       return await this.prisma.vault.create({

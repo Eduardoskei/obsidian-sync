@@ -1,8 +1,9 @@
-# Git workflow
+# Fluxo de Git
 
-- `development` is the local integration branch.
-- Before editing files, check the current branch and create a new short-lived
-  branch from the local `development` branch for every feature, fix, or
-  documentation change. Never make changes or commits directly on `development`.
-- Commit changes on their short-lived branch and keep the branch and commit
-  local. Do not push branches to a remote or open pull requests.
+- `development` é a branch local de integração.
+- Antes de editar arquivos, confira a branch atual e crie, a partir da branch
+  local `development`, uma nova branch curta e temporária para cada
+  funcionalidade, correção ou alteração de documentação. Nunca altere nem faça
+  commits diretamente em `development`.
+- Mantenha todo o trabalho Git local. Faça commits na branch temporária, mas
+  não envie branches ao remoto nem abra pull requests.

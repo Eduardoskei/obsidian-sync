@@ -4,17 +4,17 @@ import { PairDeviceDto, PairDeviceResponseDto } from "./pairing.dto.js";
 import { PairingService } from "./pairing.service.js";
 
 @Controller("v1/devices")
-@ApiTags("devices")
+@ApiTags("dispositivos")
 export class PairingController {
   constructor(@Inject(PairingService) private readonly pairing: PairingService) {}
 
   @Post("pair")
-  @ApiOperation({ summary: "Pair a device with a one-time code", description: "Consumes a 10-minute pairing code and returns a revocable device bearer token once." })
+  @ApiOperation({ summary: "Pareia um dispositivo com um código de uso único", description: "Consome um código de pareamento válido por 10 minutos e retorna uma única vez um token bearer revogável para o dispositivo." })
   @ApiBody({ type: PairDeviceDto })
-  @ApiCreatedResponse({ description: "Device paired. The token is returned only in this response.", type: PairDeviceResponseDto })
-  @ApiBadRequestResponse({ description: "The request body is invalid." })
-  @ApiUnauthorizedResponse({ description: "The pairing code is invalid, expired, or already used." })
-  @ApiInternalServerErrorResponse({ description: "Pairing could not be persisted." })
+  @ApiCreatedResponse({ description: "Dispositivo pareado. O token é retornado somente nesta resposta.", type: PairDeviceResponseDto })
+  @ApiBadRequestResponse({ description: "O corpo da solicitação é inválido." })
+  @ApiUnauthorizedResponse({ description: "O código de pareamento é inválido, expirou ou já foi usado." })
+  @ApiInternalServerErrorResponse({ description: "Não foi possível persistir o pareamento." })
   pair(@Body(new ValidationPipe({ expectedType: PairDeviceDto, whitelist: true, forbidNonWhitelisted: true, transform: true })) body: PairDeviceDto): Promise<PairDeviceResponseDto> {
     return this.pairing.pair(body.code, body.deviceName);
   }
