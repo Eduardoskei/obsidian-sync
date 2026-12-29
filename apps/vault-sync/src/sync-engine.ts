@@ -479,7 +479,7 @@ export class SyncEngine {
     forceOverwrite = false,
   ): Promise<void> {
     validateLocalPath(snapshot.path, true);
-    if (snapshot.deleted || snapshot.content === null) {
+    if (snapshot.deleted) {
       const deletePath = known?.path ?? snapshot.path;
       const existing = this.app.vault.getAbstractFileByPath(deletePath);
       if (!existing) return;

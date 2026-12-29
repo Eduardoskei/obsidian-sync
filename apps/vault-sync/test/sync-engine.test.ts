@@ -74,7 +74,7 @@ function makeHarness(initialFiles: Record<string, string> = {}, allowInitialMerg
     files.set(newPath, file);
     contents.set(newPath, content);
   });
-  const client = { pullNotes: vi.fn(), pushNote: vi.fn() };
+  const client = { pullNotes: vi.fn(), pushNote: vi.fn(), pushBinary: vi.fn(), downloadBinary: vi.fn() };
   const store = new SyncStateStore({}, async () => undefined);
   const engine = new SyncEngine(app, settings, store, client as never, vaultId, vi.fn(), renameRemoteFile as never, allowInitialMerge);
 
@@ -167,6 +167,28 @@ describe("SyncEngine", () => {
     expect(harness.store.get(vaultId).cursor).toBe(1);
     expect(harness.store.get(vaultId).notes[remoteNote.noteId]).toMatchObject({ path: remoteNote.path, version: 1 });
     expect(harness.client.pushNote).not.toHaveBeenCalled();
+  });
+
+  it("downloads binary snapshots whose content field is null without deleting them", async () => {
+    const bytes = new TextEncoder().encode("binary attachment bytes").buffer as ArrayBuffer;
+    const binary = noteSnapshot({
+      path: "Anexos/exemplo.pdf",
+      content: null,
+      contentHash: createHash("sha256").update(new Uint8Array(bytes)).digest("hex"),
+      isBinary: true,
+      byteSize: bytes.byteLength,
+    });
+    const binaryChange = change(binary);
+    const harness = makeHarness();
+    harness.client.pullNotes.mockResolvedValue({ upperBound: 1, nextCursor: 1, changes: [binaryChange], hasMore: false });
+    harness.client.downloadBinary.mockResolvedValue(bytes);
+
+    await harness.engine.sync();
+
+    expect(harness.client.downloadBinary).toHaveBeenCalledWith(vaultId, binary.noteId, binary.version, settings.deviceToken);
+    expect(harness.files.has(binary.path)).toBe(true);
+    expect(harness.contents.get(binary.path)).toBe("binary attachment bytes");
+    expect(harness.store.get(vaultId).notes[binary.noteId]).toMatchObject({ path: binary.path, isBinary: true });
   });
 
   it("persists a newly discovered local operation before sending and keeps it queued on network failure", async () => {
