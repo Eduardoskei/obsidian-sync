@@ -8,10 +8,27 @@ export const ALLOW_PRIVATE_LAN_HTTP = typeof __VAULT_SYNC_DEV__ !== "undefined" 
 interface PairResponse {
   deviceId: string;
   deviceToken: string;
+  refreshToken: string;
+  expiresAt: string;
+  refreshExpiresAt: string;
 }
 
+export interface DeviceCredentials extends PairResponse {}
+
 export class SyncApiClient {
-  constructor(private readonly serverUrl: string) {}
+  private refreshPromise?: Promise<DeviceCredentials>;
+  private currentDeviceToken?: string;
+
+  constructor(
+    private readonly serverUrl: string,
+    private readonly session?: {
+      deviceId: string;
+      refreshToken: string;
+      refreshRequestId: string;
+      onRefreshRequestId: (requestId: string) => Promise<void>;
+      onRefresh: (credentials: DeviceCredentials) => Promise<void>;
+    },
+  ) {}
 
   async pair(code: string, deviceName: string): Promise<PairResponse> {
     const response = await this.send<PairResponse>({
@@ -20,6 +37,20 @@ export class SyncApiClient {
       body: { code, deviceName },
     });
     return response;
+  }
+
+  async upgradeLegacyToken(deviceToken: string, requestId: string): Promise<DeviceCredentials> {
+    const request = () => this.send<DeviceCredentials>({
+      method: "POST",
+      path: "/v1/devices/upgrade",
+      deviceToken,
+      body: { requestId },
+    });
+    return request().catch(() => request());
+  }
+
+  async refresh(deviceId: string, refreshToken: string, requestId: string): Promise<DeviceCredentials> {
+    return this.send<DeviceCredentials>({ method: "POST", path: "/v1/devices/refresh", body: { deviceId, refreshToken, requestId } });
   }
 
   async listVaults(deviceToken: string): Promise<RemoteVault[]> {
@@ -67,14 +98,7 @@ export class SyncApiClient {
   }
 
   async downloadBinary(vaultId: string, noteId: string, version: number, deviceToken: string): Promise<ArrayBuffer> {
-    const response = await requestUrl({
-      url: `${normalizeServerUrl(this.serverUrl)}/v1/vaults/${encodeURIComponent(vaultId)}/notes/files/${encodeURIComponent(noteId)}/content?version=${version}`,
-      method: "GET",
-      headers: { Authorization: `Bearer ${deviceToken}` },
-      throw: false,
-    });
-    if (response.status < 200 || response.status >= 300) throw new Error(`The server returned HTTP ${response.status} while downloading a file.`);
-    return response.arrayBuffer;
+    return this.sendBinary(`/v1/vaults/${encodeURIComponent(vaultId)}/notes/files/${encodeURIComponent(noteId)}/content?version=${version}`, deviceToken);
   }
 
   async pullNotes(vaultId: string, deviceToken: string, afterCursor: number, limit = 100): Promise<PullPage> {
@@ -92,19 +116,26 @@ export class SyncApiClient {
     body?: unknown;
     contentType?: string;
     deviceToken?: string;
-  }): Promise<T> {
+  }, canRefresh = true): Promise<T> {
     const baseUrl = normalizeServerUrl(this.serverUrl);
+    if (input.deviceToken && !this.currentDeviceToken) this.currentDeviceToken = input.deviceToken;
+    const deviceToken = this.currentDeviceToken ?? input.deviceToken;
     const request: RequestUrlParam = {
       url: `${baseUrl}${input.path}`,
       method: input.method,
       headers: {
-        ...(input.deviceToken ? { Authorization: `Bearer ${input.deviceToken}` } : {}),
+        ...(deviceToken ? { Authorization: `Bearer ${deviceToken}` } : {}),
         ...(input.body !== undefined ? { "Content-Type": input.contentType ?? "application/json" } : {}),
       },
       ...(input.body !== undefined ? { body: input.contentType ? input.body as string | ArrayBuffer : JSON.stringify(input.body) } : {}),
       throw: false,
     };
     const response = await requestUrl(request);
+    if (response.status === 401 && deviceToken && canRefresh && this.session) {
+      const credentials = await this.refreshSession();
+      this.currentDeviceToken = credentials.deviceToken;
+      return this.send<T>({ ...input, deviceToken: credentials.deviceToken }, false);
+    }
     if (response.status < 200 || response.status >= 300) {
       const message = typeof response.json?.message === "string"
         ? response.json.message
@@ -112,6 +143,47 @@ export class SyncApiClient {
       throw new Error(message);
     }
     return response.json as T;
+  }
+
+  private refreshSession(): Promise<DeviceCredentials> {
+    if (!this.session) throw new Error("Device refresh credentials are unavailable.");
+    if (!this.refreshPromise) {
+      this.refreshPromise = (async () => {
+        const session = this.session!;
+        const requestId = session.refreshRequestId || crypto.randomUUID();
+        if (!session.refreshRequestId) {
+          session.refreshRequestId = requestId;
+          await session.onRefreshRequestId(requestId);
+        }
+        const refreshToken = session.refreshToken;
+        const attempt = () => this.refresh(session.deviceId, refreshToken, requestId);
+        const credentials = await attempt().catch(() => attempt());
+        {
+          if (this.session) this.session.refreshToken = credentials.refreshToken;
+          if (this.session) this.session.refreshRequestId = "";
+          await this.session?.onRefresh(credentials);
+          return credentials;
+        }
+      })().finally(() => { this.refreshPromise = undefined; });
+    }
+    return this.refreshPromise;
+  }
+
+  private async sendBinary(path: string, inputToken: string, canRefresh = true): Promise<ArrayBuffer> {
+    if (!this.currentDeviceToken) this.currentDeviceToken = inputToken;
+    const response = await requestUrl({
+      url: `${normalizeServerUrl(this.serverUrl)}${path}`,
+      method: "GET",
+      headers: { Authorization: `Bearer ${this.currentDeviceToken}` },
+      throw: false,
+    });
+    if (response.status === 401 && canRefresh && this.session) {
+      const credentials = await this.refreshSession();
+      this.currentDeviceToken = credentials.deviceToken;
+      return this.sendBinary(path, credentials.deviceToken, false);
+    }
+    if (response.status < 200 || response.status >= 300) throw new Error(`The server returned HTTP ${response.status} while downloading a file.`);
+    return response.arrayBuffer;
   }
 }
 

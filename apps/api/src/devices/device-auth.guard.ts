@@ -22,7 +22,13 @@ export class DeviceAuthGuard implements CanActivate {
 
     const tokenHash = createHash("sha256").update(token, "utf8").digest("hex");
     const device = await this.prisma.device.findFirst({
-      where: { tokenHash, revokedAt: null },
+      where: {
+        revokedAt: null,
+        OR: [
+          { tokenHash, accessTokenHash: null },
+          { accessTokenHash: tokenHash, accessExpiresAt: { gt: new Date() } },
+        ],
+      },
       select: { id: true, userId: true },
     });
     if (!device) throw new UnauthorizedException();

@@ -17,9 +17,10 @@
    em 10 minutos e são armazenados como hashes. O comando
    `pairing:create`, executado no shell do servidor, continua disponível como
    alternativa.
-3. O pareamento bem-sucedido emite um token bearer aleatório para o dispositivo.
-   O servidor guarda somente o hash SHA-256. Tokens podem ser revogados pelo
-   shell do servidor e não expiram automaticamente no MVP pessoal.
+3. O pareamento bem-sucedido emite um token de acesso e um refresh token
+   aleatórios para o dispositivo. O servidor guarda somente os hashes SHA-256.
+   Tokens podem ser revogados pelo shell do servidor; seus prazos e rotação
+   estão definidos no ADR 0005.
 4. Armazenar o texto Markdown como texto PostgreSQL, com limite de 2 MiB em
    UTF-8 na entrada da API.
 5. Normalizar caminhos relativos para Unicode NFC e `/`; rejeitar caminhos
@@ -38,9 +39,12 @@
 - Não há cadastro de usuário nem recuperação de conta por autoatendimento.
 - Há uma conta administrativa por proprietário pessoal. As credenciais são
   informadas a cada solicitação de código de pareamento; não há sessão no
-  navegador nem comando para recuperar a senha.
-- Tentativas de senha administrativa não têm limite de frequência nesta etapa.
-- Um token de dispositivo roubado continua válido até ser revogado.
+  navegador. O shell do servidor permite redefinir a senha pelo comando
+  `admin:password-reset`.
+- A autenticação administrativa permite cinco falhas em 15 minutos e bloqueia
+  novas tentativas por 15 minutos. O estado do bloqueio fica no PostgreSQL.
+- Tokens de acesso de dispositivos expiram em 15 minutos. Refresh tokens têm
+  validade móvel de 30 dias e limite absoluto de 180 dias; cada uso os rotaciona.
 - A API oferece verificações de disponibilidade, pareamento, criação e listagem
   de Vaults, envio idempotente de operações e pull limitado por cursor. O plugin
   apresenta conflitos de renomeação e exclusão nas configurações: a pessoa

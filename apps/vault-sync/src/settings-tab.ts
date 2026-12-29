@@ -129,7 +129,7 @@ export class VaultSyncSettingTab extends PluginSettingTab {
       },
       {
         name: "Credential storage",
-        desc: "The device token, sync metadata, and pending note operations are stored with this plugin's local data. They are not encrypted by this plugin.",
+        desc: "Device credentials are stored in Obsidian SecretStorage. Sync state and pending note operations are encrypted with AES-GCM before they are saved by this plugin.",
       },
     ];
   }

@@ -14,6 +14,7 @@
     "prisma:deploy": "prisma migrate deploy",
     "owner:init": "tsx scripts/owner-init.ts",
     "admin:create": "tsx scripts/admin-create.ts",
+    "admin:password-reset": "tsx scripts/admin-password-reset.ts",
     "pairing:create": "tsx scripts/pairing-create.ts",
     "device:revoke": "tsx scripts/device-revoke.ts",
     "openapi:check": "tsx scripts/openapi-check.ts"

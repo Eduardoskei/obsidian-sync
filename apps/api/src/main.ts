@@ -5,8 +5,10 @@ import { NestFactory } from "@nestjs/core";
 import { ValidationPipe } from "@nestjs/common";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { AppModule } from "./app.module.js";
+import { assertDeviceTokenResponseKeyConfigured } from "./pairing/pairing.service.js";
 
 async function bootstrap(): Promise<void> {
+  assertDeviceTokenResponseKeyConfigured();
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   // Leave room for JSON escaping while the service enforces the 2 MiB UTF-8 content limit.
   app.use(raw({ type: "application/octet-stream", limit: "50mb" }));
