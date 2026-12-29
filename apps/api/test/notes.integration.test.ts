@@ -14,6 +14,7 @@ type Fixture = {
 };
 
 const sha256 = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
+const sha256Bytes = (value: Uint8Array) => createHash("sha256").update(value).digest("hex");
 
 describe("note sync HTTP integration", () => {
   let prisma: PrismaService;
@@ -111,6 +112,65 @@ describe("note sync HTTP integration", () => {
     if (response.status >= 500) throw new Error(`API returned ${response.status}:\n${apiLogs}`);
     return { response, body: await response.json() };
   }
+
+  async function pushBinary(
+    fixture: Fixture,
+    operation: { opId: string; noteId: string; kind: "create" | "update"; baseVersion: number | null; path?: string },
+    bytes: Uint8Array,
+  ): Promise<{ response: Response; body: any }> {
+    const query = new URLSearchParams({ opId: operation.opId, noteId: operation.noteId, kind: operation.kind });
+    if (operation.baseVersion !== null) query.set("baseVersion", String(operation.baseVersion));
+    if (operation.path) query.set("path", operation.path);
+    const response = await request(fixture, `/v1/vaults/${fixture.vaultId}/notes/files/push?${query}`, {
+      method: "POST",
+      body: bytes,
+      headers: { "content-type": "application/octet-stream" },
+    });
+    if (response.status >= 500) throw new Error(`API returned ${response.status}:\n${apiLogs}`);
+    return { response, body: await response.json() };
+  }
+
+  it("stores, pulls, downloads, and conflict-preserves exact binary bytes", async () => {
+    const fixture = await createFixture();
+    const noteId = randomUUID();
+    const firstBytes = new Uint8Array([0, 255, 137, 80, 78, 71, 13, 10, 26, 10]);
+    const created = await pushBinary(fixture, {
+      opId: randomUUID(), noteId, kind: "create", baseVersion: null, path: "Attachments/diagram.png",
+    }, firstBytes);
+    expect(created.response.status).toBe(201);
+    expect(created.body).toMatchObject({
+      status: "applied",
+      note: { noteId, path: "Attachments/diagram.png", version: 1, isBinary: true, byteSize: firstBytes.byteLength, content: null, contentHash: sha256Bytes(firstBytes) },
+    });
+
+    const pulled = await request(fixture, `/v1/vaults/${fixture.vaultId}/notes/pull?afterCursor=0`);
+    const page = await pulled.json();
+    expect(page.changes[0].note).toMatchObject({ noteId, isBinary: true, byteSize: firstBytes.byteLength });
+    const downloaded = await request(fixture, `/v1/vaults/${fixture.vaultId}/notes/files/${noteId}/content?version=1`);
+    expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(firstBytes);
+
+    const currentBytes = new Uint8Array([1, 2, 3, 4]);
+    const updated = await pushBinary(fixture, {
+      opId: randomUUID(), noteId, kind: "update", baseVersion: 1,
+    }, currentBytes);
+    expect(updated.body).toMatchObject({ status: "applied", note: { version: 2, byteSize: currentBytes.byteLength } });
+
+    const staleBytes = new Uint8Array([9, 8, 7, 6, 5]);
+    const stale = await pushBinary(fixture, {
+      opId: randomUUID(), noteId, kind: "update", baseVersion: 1,
+    }, staleBytes);
+    expect(stale.body).toMatchObject({ status: "conflict-preserved", note: { version: 2 }, conflictNoteId: expect.any(String) });
+    const conflictNoteId = stale.body.conflictNoteId as string;
+    const conflictChange = await request(fixture, `/v1/vaults/${fixture.vaultId}/notes/pull?afterCursor=2`);
+    const conflictPage = await conflictChange.json();
+    const conflictSnapshot = conflictPage.changes[0].note;
+    expect(conflictSnapshot).toMatchObject({ noteId: conflictNoteId, isBinary: true, byteSize: staleBytes.byteLength });
+    const conflictBytes = await request(fixture, `/v1/vaults/${fixture.vaultId}/notes/files/${conflictNoteId}/content?version=1`);
+    expect(new Uint8Array(await conflictBytes.arrayBuffer())).toEqual(staleBytes);
+
+    const staleVersion = await request(fixture, `/v1/vaults/${fixture.vaultId}/notes/files/${noteId}/content?version=1`);
+    expect(staleVersion.status).toBe(409);
+  });
 
   it("persists idempotent results, preserves a stale edit, and pages changes by cursor", async () => {
     const fixture = await createFixture();
