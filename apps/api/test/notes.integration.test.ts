@@ -123,7 +123,7 @@ describe("note sync HTTP integration", () => {
     if (operation.path) query.set("path", operation.path);
     const response = await request(fixture, `/v1/vaults/${fixture.vaultId}/notes/files/push?${query}`, {
       method: "POST",
-      body: bytes,
+      body: Uint8Array.from(bytes).buffer,
       headers: { "content-type": "application/octet-stream" },
     });
     if (response.status >= 500) throw new Error(`API returned ${response.status}:\n${apiLogs}`);
