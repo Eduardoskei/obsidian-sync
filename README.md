@@ -60,10 +60,23 @@ pnpm --filter @obsidian-sync/api admin:create <username>
 pnpm dev:api
 ```
 
+Antes de iniciar a API, substitua o valor de exemplo de
+`DEVICE_TOKEN_RESPONSE_KEY` em `apps/api/.env` por 32 bytes aleatórios
+codificados em Base64 URL. Gere o valor com:
+
+```sh
+node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64url') + '\\n')"
+```
+
+A chave precisa permanecer igual entre reinicializações e deploys. Ela cifra
+respostas de renovação por cinco minutos para permitir repetição idempotente.
+Guarde uma cópia segura; sem ela, a API não inicia.
+
 A única conta administrativa é armazenada com uma senha derivada por scrypt. O
 CLI pede a senha sem exibi-la no terminal e solicita confirmação; use pelo
-menos 12 caracteres. Esta versão não oferece recuperação da senha
-administrativa. A página pública de instalação pode usar essas credenciais para
+menos 12 caracteres. Redefina a senha pelo shell do servidor com
+`pnpm --filter @obsidian-sync/api admin:password-reset`; o comando invalida
+códigos de pareamento ainda não usados. A página pública de instalação pode usar essas credenciais para
 solicitar um código de pareamento de uso único a este servidor. A página envia
 as credenciais somente durante essa solicitação e não as salva.
 
@@ -73,9 +86,10 @@ Se preferir usar o shell do servidor, crie um código de pareamento temporário:
 pnpm --filter @obsidian-sync/api pairing:create
 ```
 
-O código pode ser usado uma vez e expira em 10 minutos. O pareamento retorna o
-token do dispositivo uma única vez. Para revogar um dispositivo pelo shell do
-servidor:
+O código pode ser usado uma vez e expira em 10 minutos. O pareamento retorna um
+token de acesso válido por 15 minutos e um refresh token válido por 30 dias de
+inatividade, com validade absoluta de 180 dias. O plugin renova e rotaciona os
+tokens automaticamente. Para revogar um dispositivo pelo shell do servidor:
 
 ```sh
 pnpm --filter @obsidian-sync/api device:revoke <device-id>
@@ -83,6 +97,7 @@ pnpm --filter @obsidian-sync/api device:revoke <device-id>
 
 O contêiner PostgreSQL local fica disponível em `127.0.0.1:25432`. As rotas da
 API são `GET /health/live`, `GET /health/ready`, `POST /v1/devices/pair`,
+`POST /v1/devices/refresh`, `POST /v1/devices/upgrade`,
 `POST /v1/admin/pairing-codes` (autenticada com HTTP Basic), `GET /v1/vaults`,
 `POST /v1/vaults`, `POST /v1/vaults/:vaultId/notes/push`,
 `GET /v1/vaults/:vaultId/notes/pull`,
@@ -118,8 +133,10 @@ associado a um Vault remoto, o plugin também sincroniza ao terminar de abrir o
 Vault e após alterações locais quando a sincronização automática está ativada.
 O sync só funciona enquanto o Obsidian estiver aberto. Se o sync ao iniciar
 falhar, o plugin informa a falha e tenta novamente na próxima abertura do Vault.
-O token do dispositivo e as operações de arquivo pendentes ficam nos dados
-locais do plugin, sem criptografia feita pelo próprio plugin.
+Os tokens ficam no `SecretStorage` do Obsidian. O estado de sincronização, que
+inclui operações pendentes, é cifrado com AES-GCM antes de ser salvo pelo
+plugin. Na primeira abertura após a atualização, dados antigos são migrados
+automaticamente.
 
 A página de download Vite pode ser aberta localmente com:
 

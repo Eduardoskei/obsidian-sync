@@ -5,6 +5,7 @@ import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { PrismaService } from "../src/prisma/prisma.service.js";
+import { hashAdminPassword } from "../src/pairing/admin-password.js";
 
 type Fixture = {
   userId: string;
@@ -15,6 +16,7 @@ type Fixture = {
 
 const sha256 = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
 const sha256Bytes = (value: Uint8Array) => createHash("sha256").update(value).digest("hex");
+process.env.DEVICE_TOKEN_RESPONSE_KEY ??= randomBytes(32).toString("base64url");
 
 describe("note sync HTTP integration", () => {
   let prisma: PrismaService;
@@ -170,6 +172,61 @@ describe("note sync HTTP integration", () => {
 
     const staleVersion = await request(fixture, `/v1/vaults/${fixture.vaultId}/notes/files/${noteId}/content?version=1`);
     expect(staleVersion.status).toBe(409);
+  });
+
+  it("upgrades legacy device credentials and rotates refresh tokens idempotently", async () => {
+    const fixture = await createFixture();
+    const upgradeRequestId = randomUUID();
+    const upgradeRequest = () => fetch(`${baseUrl}/v1/devices/upgrade`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${fixture.deviceToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ requestId: upgradeRequestId }),
+    });
+    const upgradedResponse = await upgradeRequest();
+    expect(upgradedResponse.status).toBe(201);
+    const upgraded = await upgradedResponse.json();
+    expect(upgraded).toMatchObject({ deviceId: fixture.deviceId, deviceToken: expect.any(String), refreshToken: expect.any(String) });
+    expect(await (await upgradeRequest()).json()).toEqual(upgraded);
+
+    const oldAccess = await fetch(`${baseUrl}/v1/vaults`, { headers: { authorization: `Bearer ${fixture.deviceToken}` } });
+    expect(oldAccess.status).toBe(401);
+
+    const refreshRequestId = randomUUID();
+    const refresh = () => fetch(`${baseUrl}/v1/devices/refresh`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ deviceId: fixture.deviceId, refreshToken: upgraded.refreshToken, requestId: refreshRequestId }),
+    });
+    const rotatedResponse = await refresh();
+    expect(rotatedResponse.status).toBe(201);
+    const rotated = await rotatedResponse.json();
+    expect(rotated).toMatchObject({ deviceId: fixture.deviceId, deviceToken: expect.any(String), refreshToken: expect.any(String) });
+    expect(await (await refresh()).json()).toEqual(rotated);
+
+    const oldRefresh = await fetch(`${baseUrl}/v1/devices/refresh`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ deviceId: fixture.deviceId, refreshToken: upgraded.refreshToken, requestId: randomUUID() }),
+    });
+    expect(oldRefresh.status).toBe(401);
+    const currentAccess = await fetch(`${baseUrl}/v1/vaults`, { headers: { authorization: `Bearer ${rotated.deviceToken}` } });
+    expect(currentAccess.status).toBe(200);
+  });
+
+  it("blocks the administrative account after five failed password attempts", async () => {
+    const admin = await prisma.user.create({
+      data: { adminUsername: `admin-${randomUUID()}`, adminPasswordHash: hashAdminPassword("correct-horse-battery") },
+      select: { id: true, adminUsername: true },
+    });
+    try {
+      const authorization = `Basic ${Buffer.from(`${admin.adminUsername}:wrong-password`).toString("base64")}`;
+      const attempt = () => fetch(`${baseUrl}/v1/admin/pairing-codes`, { method: "POST", headers: { authorization } });
+      for (let index = 0; index < 4; index++) expect((await attempt()).status).toBe(401);
+      expect((await attempt()).status).toBe(429);
+      expect((await attempt()).status).toBe(429);
+      expect(await prisma.adminAuthState.findUnique({ where: { userId: admin.id } })).toMatchObject({ failedAttempts: 5 });
+    } finally {
+      await prisma.user.delete({ where: { id: admin.id } });
+    }
   });
 
   it("persists idempotent results, preserves a stale edit, and pages changes by cursor", async () => {
@@ -340,7 +397,7 @@ describe("note sync HTTP integration", () => {
     expect(revokedToken.status).toBe(401);
   });
 
-  it("consumes pairing codes once, stores only a token hash, and rejects expired codes", async () => {
+  it("consumes pairing codes once, stores only credential hashes, and rejects expired codes", async () => {
     const fixture = await createFixture();
     const code = `pair-${randomBytes(24).toString("base64url")}`;
     await prisma.pairingCode.create({
@@ -360,8 +417,12 @@ describe("note sync HTTP integration", () => {
     const results = await Promise.all([first, concurrentRetry]);
     expect(results.map(({ status }) => status).sort()).toEqual([201, 401]);
     const paired = await results.find(({ status }) => status === 201)!.json();
-    expect(paired).toMatchObject({ deviceId: expect.any(String), deviceToken: expect.any(String) });
-    expect(await prisma.device.findUniqueOrThrow({ where: { id: paired.deviceId } })).toMatchObject({ tokenHash: sha256(paired.deviceToken) });
+    expect(paired).toMatchObject({ deviceId: expect.any(String), deviceToken: expect.any(String), refreshToken: expect.any(String), expiresAt: expect.any(String), refreshExpiresAt: expect.any(String) });
+    expect(await prisma.device.findUniqueOrThrow({ where: { id: paired.deviceId } })).toMatchObject({
+      tokenHash: null,
+      accessTokenHash: sha256(paired.deviceToken),
+      refreshTokenHash: sha256(paired.refreshToken),
+    });
     expect(paired.deviceToken).not.toBe(sha256(paired.deviceToken));
 
     const expiredCode = `expired-${randomBytes(24).toString("base64url")}`;

@@ -87,6 +87,32 @@ describe("SyncApiClient", () => {
     await expect(new SyncApiClient("https://sync.example.com").listVaults("token"))
       .rejects.toThrow("HTTP 502");
   });
+
+  it("retries a lost refresh response with the same idempotency key and retries the API call with the rotated token", async () => {
+    const onRefresh = vi.fn(async () => undefined);
+    const onRefreshRequestId = vi.fn(async () => undefined);
+    const client = new SyncApiClient("https://sync.example.com", {
+      deviceId: "device-1",
+      refreshToken: "refresh-old",
+      refreshRequestId: "",
+      onRefreshRequestId,
+      onRefresh,
+    });
+    requestUrlMock
+      .mockResolvedValueOnce({ status: 401, json: { message: "Expired" } })
+      .mockRejectedValueOnce(new Error("Connection closed after server commit"))
+      .mockResolvedValueOnce({ status: 201, json: { deviceId: "device-1", deviceToken: "access-new", refreshToken: "refresh-new", expiresAt: "later", refreshExpiresAt: "later" } })
+      .mockResolvedValueOnce({ status: 200, json: [{ id: "vault-1", name: "Personal" }] });
+
+    await expect(client.listVaults("access-old")).resolves.toEqual([{ id: "vault-1", name: "Personal" }]);
+    const firstRefreshBody = JSON.parse(requestUrlMock.mock.calls[1]![0].body as string);
+    const retriedRefreshBody = JSON.parse(requestUrlMock.mock.calls[2]![0].body as string);
+    expect(retriedRefreshBody).toEqual(firstRefreshBody);
+    expect(firstRefreshBody).toMatchObject({ deviceId: "device-1", refreshToken: "refresh-old", requestId: expect.any(String) });
+    expect(requestUrlMock.mock.calls[3]?.[0].headers).toMatchObject({ Authorization: "Bearer access-new" });
+    expect(onRefreshRequestId).toHaveBeenCalledWith(firstRefreshBody.requestId);
+    expect(onRefresh).toHaveBeenCalledOnce();
+  });
 });
 
 describe("normalizeServerUrl", () => {

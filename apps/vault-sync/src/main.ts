@@ -6,6 +6,8 @@ import { SyncStateStore } from "./sync-state-store.js";
 import { SyncEngine } from "./sync-engine.js";
 import { InitialMergeRequiredError } from "./sync-engine.js";
 import { InitialMergeModal, type InitialMergeChoice } from "./initial-merge-modal.js";
+import { protectPluginSettings, restorePluginSettings, type StoredPluginSettings } from "./secure-store.js";
+import type { DeviceCredentials } from "./api-client.js";
 import type { LocalNoteState, PendingManualResolution } from "./sync-state.js";
 import type { SyncOperation } from "@obsidian-sync/contracts";
 
@@ -19,6 +21,7 @@ export default class VaultSyncPlugin extends Plugin {
   syncState!: SyncStateStore;
   private settingTab?: VaultSyncSettingTab;
   private settingsWriteTail: Promise<void> = Promise.resolve();
+  private retiredSecretIds: string[] = [];
   private renameCaptureTail: Promise<void> = Promise.resolve();
   private syncInProgress = false;
   private suppressedRemoteRenames = new Set<string>();
@@ -26,9 +29,15 @@ export default class VaultSyncPlugin extends Plugin {
   private automaticSyncPending = false;
 
   async onload(): Promise<void> {
-    const saved = await this.loadData() as Partial<PluginSettings> | null;
-    this.settings = { ...DEFAULT_SETTINGS, ...saved };
+    const saved = await this.loadData() as StoredPluginSettings | null;
+    try {
+      this.settings = await restorePluginSettings(this.app.secretStorage, saved, { ...DEFAULT_SETTINGS });
+    } catch (error) {
+      new Notice(`Vault Sync secure storage could not be opened: ${errorMessage(error)}`);
+      throw error;
+    }
     this.settings.syncStates ??= {};
+    await this.persistSettings();
     this.syncState = new SyncStateStore(this.settings.syncStates, async (syncStates) => {
       const previous = this.settings.syncStates;
       this.settings.syncStates = syncStates;
@@ -59,8 +68,17 @@ export default class VaultSyncPlugin extends Plugin {
       if (this.automaticSyncTimer !== undefined) window.clearTimeout(this.automaticSyncTimer);
     });
     this.app.workspace.onLayoutReady(() => {
-      if (!this.settings.deviceToken || !this.settings.vaultId) return;
-      void this.syncNow();
+      if (!this.settings.deviceToken) return;
+      void (async () => {
+        try {
+          await this.upgradeExistingDeviceCredentials();
+          if (this.settings.vaultId) await this.syncNow();
+        } catch (error) {
+          this.syncStatus = `Device credential upgrade failed: ${errorMessage(error)}`;
+          new Notice(this.syncStatus);
+          this.settingTab?.update();
+        }
+      })();
     });
     this.settingTab = new VaultSyncSettingTab(this.app, this);
     this.addSettingTab(this.settingTab);
@@ -69,8 +87,17 @@ export default class VaultSyncPlugin extends Plugin {
   async updateServerUrl(value: string): Promise<void> {
     const next = value.trim();
     if (next !== this.settings.serverUrl) {
+      if (this.settings.deviceTokenSecretId) this.app.secretStorage.setSecret(this.settings.deviceTokenSecretId, "");
+      if (this.settings.refreshTokenSecretId) this.app.secretStorage.setSecret(this.settings.refreshTokenSecretId, "");
       this.settings.deviceId = "";
       this.settings.deviceToken = "";
+      this.settings.refreshToken = "";
+      this.settings.deviceTokenSecretId = "";
+      this.settings.refreshTokenSecretId = "";
+      this.settings.deviceTokenExpiresAt = "";
+      this.settings.refreshTokenExpiresAt = "";
+      this.settings.credentialUpgradeRequestId = "";
+      this.settings.refreshRequestId = "";
       this.settings.vaultId = "";
       this.remoteVaults = [];
     }
@@ -82,8 +109,7 @@ export default class VaultSyncPlugin extends Plugin {
     try {
       const client = new SyncApiClient(normalizeServerUrl(this.settings.serverUrl));
       const paired = await client.pair(this.pairingCode, this.settings.deviceName.trim());
-      this.settings.deviceId = paired.deviceId;
-      this.settings.deviceToken = paired.deviceToken;
+      this.applyDeviceCredentials(paired);
       this.settings.vaultId = "";
       this.pairingCode = "";
       await this.persistSettings();
@@ -97,7 +123,7 @@ export default class VaultSyncPlugin extends Plugin {
 
   async refreshVaults(): Promise<void> {
     try {
-      const client = new SyncApiClient(normalizeServerUrl(this.settings.serverUrl));
+      const client = this.createApiClient();
       this.remoteVaults = await client.listVaults(this.settings.deviceToken);
       if (this.settings.vaultId && !this.remoteVaults.some((vault) => vault.id === this.settings.vaultId)) {
         this.settings.vaultId = "";
@@ -112,7 +138,7 @@ export default class VaultSyncPlugin extends Plugin {
 
   async createRemoteVault(name: string): Promise<RemoteVault> {
     if (!this.settings.deviceToken) throw new Error("Pair this device before creating a remote Vault.");
-    const client = new SyncApiClient(normalizeServerUrl(this.settings.serverUrl));
+    const client = this.createApiClient();
     const created = await client.createVault(this.settings.deviceToken, name.trim());
     if (!this.remoteVaults.some((vault) => vault.id === created.id)) {
       this.remoteVaults = [...this.remoteVaults, created];
@@ -224,9 +250,55 @@ export default class VaultSyncPlugin extends Plugin {
   }
 
   private persistSettings(): Promise<void> {
-    const write = this.settingsWriteTail.then(() => this.saveData(this.settings));
+    const write = this.settingsWriteTail.then(async () => {
+      await this.saveData(await protectPluginSettings(this.app.secretStorage, this.settings));
+      for (const secretId of this.retiredSecretIds.splice(0)) this.app.secretStorage.setSecret(secretId, "");
+    });
     this.settingsWriteTail = write.catch(() => undefined);
     return write;
+  }
+
+  private createApiClient(): SyncApiClient {
+    return new SyncApiClient(normalizeServerUrl(this.settings.serverUrl), this.settings.deviceId && this.settings.refreshToken
+      ? {
+          deviceId: this.settings.deviceId,
+          refreshToken: this.settings.refreshToken,
+          refreshRequestId: this.settings.refreshRequestId,
+          onRefreshRequestId: async (requestId) => {
+            this.settings.refreshRequestId = requestId;
+            await this.persistSettings();
+          },
+          onRefresh: async (credentials) => {
+            this.applyDeviceCredentials(credentials);
+            await this.persistSettings();
+          },
+        }
+      : undefined);
+  }
+
+  private applyDeviceCredentials(credentials: DeviceCredentials): void {
+    if (this.settings.deviceTokenSecretId) this.retiredSecretIds.push(this.settings.deviceTokenSecretId);
+    if (this.settings.refreshTokenSecretId) this.retiredSecretIds.push(this.settings.refreshTokenSecretId);
+    this.settings.deviceTokenSecretId = "";
+    this.settings.refreshTokenSecretId = "";
+    this.settings.deviceId = credentials.deviceId;
+    this.settings.deviceToken = credentials.deviceToken;
+    this.settings.refreshToken = credentials.refreshToken;
+    this.settings.deviceTokenExpiresAt = credentials.expiresAt;
+    this.settings.refreshTokenExpiresAt = credentials.refreshExpiresAt;
+    this.settings.credentialUpgradeRequestId = "";
+    this.settings.refreshRequestId = "";
+  }
+
+  private async upgradeExistingDeviceCredentials(): Promise<void> {
+    if (!this.settings.deviceToken || this.settings.refreshToken) return;
+    this.settings.credentialUpgradeRequestId ||= crypto.randomUUID();
+    await this.persistSettings();
+    const client = this.createApiClient();
+    const credentials = await client.upgradeLegacyToken(this.settings.deviceToken, this.settings.credentialUpgradeRequestId);
+    this.applyDeviceCredentials(credentials);
+    await this.persistSettings();
+    new Notice("Device credentials were securely upgraded.");
   }
 
   private scheduleAutomaticSync(delay = AUTOMATIC_SYNC_DEBOUNCE_MS): void {
@@ -287,7 +359,7 @@ export default class VaultSyncPlugin extends Plugin {
 
   private createSyncEngine(allowInitialMerge = false): SyncEngine {
     if (!this.settings.vaultId) throw new Error("Select a remote Vault before syncing.");
-    const client = new SyncApiClient(normalizeServerUrl(this.settings.serverUrl));
+    const client = this.createApiClient();
     return new SyncEngine(
       this.app,
       this.settings,

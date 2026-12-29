@@ -114,14 +114,19 @@ disparado por uma mudança local ou quando a pessoa inicia um sync manualmente.
 - O corpo Markdown aceita até 2 MiB em UTF-8; arquivos binários aceitam até
   50 MiB. O pull retorna 100 registros por padrão e limita cada página a 250.
 - Códigos de pareamento são aleatórios, de uso único e válidos por 10 minutos.
-  Tokens de dispositivo são aleatórios e o servidor guarda somente seus hashes
-  SHA-256. Eles não expiram automaticamente; revogue o dispositivo e faça o
-  pareamento novamente para trocar a credencial.
+  O pareamento retorna tokens aleatórios de acesso e renovação; o servidor
+  guarda somente seus hashes SHA-256. O token de acesso expira em 15 minutos.
+  O refresh token expira após 30 dias sem uso e, em qualquer caso, 180 dias
+  após sua emissão. Cada renovação rotaciona ambos os tokens. Uma tentativa
+  repetida com o mesmo UUID recebe a mesma resposta por até cinco minutos.
+  Dispositivos já pareados trocam seu token antigo na primeira atualização do
+  plugin, sem novo pareamento. Tokens antigos continuam válidos até essa troca
+  ou até o proprietário revogar o dispositivo; não há prazo global de migração.
 - Um nome de usuário e uma senha administrativos são provisionados uma única
   vez pelo CLI do servidor; a senha é armazenada como hash scrypt. A página
   pública de instalação envia essas credenciais por HTTP Basic a
   `POST /v1/admin/pairing-codes` no servidor escolhido. A rota exige HTTPS fora
   do loopback, retorna o código de uso único uma vez e aceita chamadas da página
   via CORS. Nenhuma sessão administrativa é armazenada no navegador.
-- O token do dispositivo e o estado de sincronização local ficam nos dados do
-  plugin sem criptografia feita pelo próprio plugin.
+- Tokens ficam no `SecretStorage` do Obsidian. O estado de sincronização local,
+  incluindo a outbox, é cifrado com AES-GCM antes de ser salvo pelo plugin.

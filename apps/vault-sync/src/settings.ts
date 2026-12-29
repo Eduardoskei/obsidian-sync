@@ -5,6 +5,14 @@ export interface PluginSettings {
   deviceName: string;
   deviceId: string;
   deviceToken: string;
+  refreshToken: string;
+  deviceTokenSecretId: string;
+  refreshTokenSecretId: string;
+  deviceTokenExpiresAt: string;
+  refreshTokenExpiresAt: string;
+  credentialUpgradeRequestId: string;
+  refreshRequestId: string;
+  secureStateKeyId: string;
   vaultId: string;
   automaticSync: boolean;
   syncStates: VaultSyncStates;
@@ -15,6 +23,14 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   deviceName: "Obsidian device",
   deviceId: "",
   deviceToken: "",
+  refreshToken: "",
+  deviceTokenSecretId: "",
+  refreshTokenSecretId: "",
+  deviceTokenExpiresAt: "",
+  refreshTokenExpiresAt: "",
+  credentialUpgradeRequestId: "",
+  refreshRequestId: "",
+  secureStateKeyId: "",
   vaultId: "",
   automaticSync: true,
   syncStates: {},

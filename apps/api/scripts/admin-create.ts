@@ -49,7 +49,7 @@ async function readHidden(prompt: string): Promise<string> {
 try {
   const owner = await prisma.user.findFirst({ select: { id: true, adminUsername: true } });
   if (!owner) throw new Error("Run owner:init before creating the administrative account.");
-  if (owner.adminUsername) throw new Error("The administrative account already exists. No password recovery command is configured.");
+  if (owner.adminUsername) throw new Error("The administrative account already exists. Use admin:password-reset to set a new password.");
 
   const password = await readHidden("Admin password (minimum 12 characters): ");
   if (password.length < 12) throw new Error("The administrative password must contain at least 12 characters.");
@@ -60,7 +60,7 @@ try {
     where: { id: owner.id },
     data: { adminUsername: username, adminPasswordHash: hashAdminPassword(password) },
   });
-  process.stdout.write("Administrative account created. Keep the username and password; this version has no recovery command.\n");
+  process.stdout.write("Administrative account created. Keep the username and password; use admin:password-reset from the server shell if you need to replace it.\n");
 } finally {
   await prisma.$disconnect();
 }
