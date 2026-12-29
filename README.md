@@ -44,7 +44,9 @@ agora**.
 Consulte o [protocolo de sincronização](docs/sync-protocol.md), as [decisões do
 MVP](docs/adr/0001-mvp-sync-decisions.md), a [base da API](docs/adr/0002-api-foundation.md),
 os [arquivos binários](docs/adr/0003-binary-vault-files.md) e a [mesclagem no
-primeiro sync](docs/adr/0004-initial-vault-merge.md).
+primeiro sync](docs/adr/0004-initial-vault-merge.md). O [registro de validação
+manual](docs/validacao-manual.md) resume os fluxos exercitados no Desktop e no
+Android e os resultados confirmados.
 
 ## Desenvolvimento
 
