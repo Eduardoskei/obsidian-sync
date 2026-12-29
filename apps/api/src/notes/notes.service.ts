@@ -153,7 +153,20 @@ export class NotesService {
           await tx.note.upsert({
             where: { id: note.noteId },
             create: { id: note.noteId, vaultId, path: note.path, content: note.content, binaryContent: binaryBytes === null ? null : Buffer.from(binaryBytes), isBinary: note.isBinary, byteSize: note.byteSize, version: note.version, contentHash: note.contentHash, deletedAt: note.deleted ? now : null },
-            update: { path: note.path, content: note.content, binaryContent: note.deleted ? null : binaryBytes === null ? currentRow?.isBinary ? undefined : null : Buffer.from(binaryBytes), isBinary: note.isBinary, byteSize: note.byteSize, version: note.version, contentHash: note.contentHash, deletedAt: note.deleted ? now : null },
+            update: {
+              path: note.path,
+              content: note.content,
+              ...(note.deleted
+                ? { binaryContent: null }
+                : binaryBytes === null
+                  ? currentRow?.isBinary ? {} : { binaryContent: null }
+                  : { binaryContent: Buffer.from(binaryBytes) }),
+              isBinary: note.isBinary,
+              byteSize: note.byteSize,
+              version: note.version,
+              contentHash: note.contentHash,
+              deletedAt: note.deleted ? now : null,
+            },
           });
           await writeChange(note, input.kind, input.opId);
           result = { status: "applied", note };
