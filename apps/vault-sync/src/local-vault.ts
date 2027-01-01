@@ -87,6 +87,7 @@ export class LocalVault {
         throw new Error(`Há um arquivo local não rastreado no caminho excluído “${deletePath}”; ele permaneceu inalterado.`);
       }
       await this.app.vault.trash(existing, true);
+      await this.removeEmptyParentFolders(deletePath);
       return;
     }
 
@@ -164,6 +165,7 @@ export class LocalVault {
       if (!forceOverwrite && !expectedCurrentHash && known && currentHash !== known.contentHash) throw new Error(`O arquivo local “${deletePath}” tem alterações ainda não enviadas e permaneceu inalterado.`);
       if (!forceOverwrite && !expectedCurrentHash && !known) throw new Error(`Há um arquivo local não rastreado no caminho excluído “${deletePath}”; ele permaneceu inalterado.`);
       await this.app.vault.trash(existing, true);
+      await this.removeEmptyParentFolders(deletePath);
       return;
     }
 
@@ -221,6 +223,19 @@ export class LocalVault {
       if (existing instanceof TFolder) continue;
       if (existing) throw new Error(`Já existe um arquivo onde a pasta “${parent}” deveria ser criada.`);
       await this.app.vault.createFolder(parent);
+    }
+  }
+
+  private async removeEmptyParentFolders(path: string): Promise<void> {
+    const segments = path.split("/");
+    segments.pop();
+
+    while (segments.length > 0) {
+      const folderPath = segments.join("/");
+      const folder = this.app.vault.getAbstractFileByPath(folderPath);
+      if (!(folder instanceof TFolder) || folder.children.length > 0) return;
+      await this.app.vault.delete(folder, true);
+      segments.pop();
     }
   }
 }
